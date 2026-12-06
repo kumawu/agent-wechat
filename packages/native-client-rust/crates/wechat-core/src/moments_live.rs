@@ -70,7 +70,7 @@ fn post_order(moment: &Moment) -> (i64, u64) {
     (moment.created_at, moment.id.parse().unwrap_or(0))
 }
 
-fn to_moment(post: SnsPost) -> Result<Moment> {
+pub(crate) fn to_moment(post: SnsPost) -> Result<Moment> {
     anyhow::ensure!(
         super::moments_types::check_moment_id(&post.id.to_string()).is_ok(),
         codes::INVALID_MOMENT_REQUEST

@@ -60,7 +60,10 @@ const BY_MESSAGE: &[(&str, StatusCode)] = &[
     ("moment_needs_review", StatusCode::CONFLICT),
     ("moment_not_found", StatusCode::NOT_FOUND),
     ("moments_protocol_unavailable", StatusCode::NOT_IMPLEMENTED),
+    ("moments_rate_limited", StatusCode::TOO_MANY_REQUESTS),
     ("moments_rejected", StatusCode::BAD_GATEWAY),
+    ("moments_upload_failed", StatusCode::BAD_GATEWAY),
+    ("moments_visibility_unsupported", StatusCode::BAD_REQUEST),
     ("no_contact_change", StatusCode::BAD_REQUEST),
     // The public code a lookup of an unknown item already reports through the
     // "no rows" rule below, such as `GET /threads/{id}` for an unknown chat.

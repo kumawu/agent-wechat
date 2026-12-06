@@ -80,6 +80,7 @@ pub use sticker_types::*;
 mod moments;
 mod moments_live;
 mod moments_probe;
+mod moments_write;
 pub use moments_probe::MomentsProbeReport;
 mod moments_memory;
 #[cfg(test)]

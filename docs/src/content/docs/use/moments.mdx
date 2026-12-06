@@ -7,8 +7,8 @@ import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 Read Moments posts, publish one, and like or comment on it. Reads need the `read` scope. Writes need the `send` scope and an `Idempotency-Key`, the same as [sending a message](/use/send/).
 
-<Aside type="caution" title="Writes are not sent yet">
-On a signed-in native account, listing the timeline, one person's posts, and one post uses that account. A non-zero service code comes back as `moments_rejected` with `serviceCode` set to that code. Publishing, likes and comments still fail with `moments_protocol_unavailable` and nothing is sent. The local simulator keeps posts in memory for that daemon process. Likes and comments from other people are not delivered on the event stream.
+<Aside type="caution" title="Some visibility modes are local only">
+On a signed-in native account, reads and writes use that account. A non-zero service code comes back as `moments_rejected` with `serviceCode` set to that code. `private` is only the author, and `friends` is the other supported audience. `share-with` and `exclude` are refused with `moments_visibility_unsupported` and nothing is sent. Each account can make eight writes a minute; the next one returns `moments_rate_limited`. The local simulator keeps posts in memory and still applies every visibility mode. Likes and comments from other people are not delivered on the event stream.
 </Aside>
 
 ## Read posts
@@ -45,7 +45,7 @@ An image on a post read from the service has `url`, and `thumbUrl` when a previe
 
 ## Publish a post
 
-A post needs text, up to nine images, or both. Images are JPEG, PNG or WebP, at most 1 MiB each. Visibility is `friends` (the default), `private`, `share-with` or `exclude`. The last two take one or more `--user` names.
+A post needs text, up to nine images, or both. Images are JPEG, PNG or WebP, at most 1 MiB each. Visibility is `friends` (the default), `private`, `share-with` or `exclude`. The last two take one or more `--user` names. On a signed-in account, only `friends` and `private` are sent.
 
 <Tabs syncKey="client">
 <TabItem label="CLI">
@@ -86,6 +86,7 @@ wx moments unlike POST_ID --idempotency-key unlike-1
 wx moments comment POST_ID --text "Looks great" --idempotency-key comment-1
 wx moments comment POST_ID --text "Thanks" --reply-to COMMENT_ID \
   --idempotency-key reply-1
+wx moments delete POST_ID --idempotency-key delete-1
 ```
 
 </TabItem>
@@ -100,6 +101,8 @@ curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/jso
   -H "Idempotency-Key: reply-1" \
   -d '{"text":"Thanks","replyTo":"COMMENT_ID"}' \
   "$WX/accounts/$ACCOUNT/moments/POST_ID/comments"
+curl -X DELETE -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: delete-1" \
+  "$WX/accounts/$ACCOUNT/moments/POST_ID"
 ```
 
 </TabItem>

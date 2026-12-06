@@ -14,9 +14,9 @@ use wechat_protocol::AccountState;
 
 /// Operations a Moments implementation performs for one signed-in account.
 ///
-/// Native reads go through the account owner, not this trait. [`UnavailableMoments`]
-/// still reports [`wechat_protocol::moments::unavailable`] for a write this build
-/// does not submit. The local stand-in is [`MemoryMoments`].
+/// Native reads and writes go through the account owner, not this trait.
+/// [`UnavailableMoments`] reports [`wechat_protocol::moments::unavailable`] and
+/// submits nothing. The local stand-in is [`MemoryMoments`].
 pub trait MomentsWire: Send + Sync {
     /// Posts this account can see, newest first.
     fn list(&self, state: &AccountState, query: &MomentQuery) -> Result<MomentPage>;
@@ -42,6 +42,11 @@ pub trait MomentsWire: Send + Sync {
         text: &str,
         reply_to: Option<&str>,
     ) -> Result<Moment>;
+    /// Delete one of this account's posts. The default submits nothing.
+    fn delete(&self, state: &AccountState, id: &str) -> Result<Moment> {
+        let _ = (state, id);
+        Err(wechat_protocol::moments::unavailable())
+    }
 }
 
 /// Native Moments codec. Every call fails before any network write.
@@ -277,6 +282,20 @@ impl MomentsWire for MemoryMoments {
             created_at: unix_now(),
         });
         Ok(moment.clone())
+    }
+
+    fn delete(&self, state: &AccountState, id: &str) -> Result<Moment> {
+        let mut posts = self.lock()?;
+        let moment = {
+            let stored = Self::require(&mut posts, &state.own_username, id)?;
+            anyhow::ensure!(
+                stored.moment.author_id == state.own_username,
+                codes::INVALID_MOMENT_REQUEST
+            );
+            stored.moment.clone()
+        };
+        posts.remove(id);
+        Ok(moment)
     }
 }
 

@@ -10,7 +10,10 @@ use wechat_error::codes;
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .api_route("/v1/accounts/{a}/moments", get(list).post(post_moment))
-        .api_route("/v1/accounts/{a}/moments/{id}", get(get_moment))
+        .api_route(
+            "/v1/accounts/{a}/moments/{id}",
+            get(get_moment).delete(delete_moment),
+        )
         .api_route(
             "/v1/accounts/{a}/moments/{id}/likes",
             post(like).delete(unlike),
@@ -144,6 +147,26 @@ async fn post_moment(
     json_reply(
         StatusCode::CREATED,
         moment_work(move || core.post_moment(&account, &key, input)).await,
+    )
+}
+
+async fn delete_moment(
+    State(app): State<App>,
+    Extension(claims): Extension<Claims>,
+    Path((account, id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    if let Err(error) = allow(&claims, &account, "send") {
+        return *error;
+    }
+    let key = match owned_key(&headers) {
+        Ok(key) => key,
+        Err(error) => return *error,
+    };
+    let core = app.core.clone();
+    json_reply(
+        StatusCode::OK,
+        moment_work(move || core.delete_moment(&account, &key, &id)).await,
     )
 }
 

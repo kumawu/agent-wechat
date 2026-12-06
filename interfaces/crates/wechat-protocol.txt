@@ -48,6 +48,10 @@ const wechat_protocol::silk::MAX_NOTE_MS | u32 | Longest single voice note: the 
 const wechat_protocol::silk::MAX_SAMPLES | usize | MISSING DOC
 const wechat_protocol::silk::MAX_STREAM_BYTES | usize | Largest encoded stream buffer produced by [`encode`] for outgoing notes.
 const wechat_protocol::silk::SAMPLE_RATE | u32 | MISSING DOC
+const wechat_protocol::sns::COMMENT_ACTION | u64 | Text comment action.
+const wechat_protocol::sns::DELETE_OP | u64 | Object operation that deletes the post.
+const wechat_protocol::sns::LIKE_ACTION | u64 | Like action. A text comment uses [`COMMENT_ACTION`].
+const wechat_protocol::sns::UNLIKE_OP | u64 | Object operation that removes this account's like.
 const wechat_protocol::sticker_send::STICKER_SEND_CHUNK | usize | Maximum native byte continuation; the initial probe has a present empty buffer.
 const wechat_protocol::sticker_upload::STICKER_UPLOAD_CHUNK_BYTES | usize | Maximum plaintext bytes carried by one direct sticker upload request.
 enum wechat_protocol::AccountInterrupted | #[non_exhaustive] enum | Why the account owner ended a request or a notification wait. This says nothing about whether bytes were sent; check [`NativeRequestNotSubmitted`](crate::NativeRequestNotSubmitted) for that.
@@ -943,6 +947,8 @@ field wechat_protocol::sns::SnsPost::likes | alloc::vec::Vec<wechat_protocol::sn
 field wechat_protocol::sns::SnsPost::private | bool | True when the description says only the author can see the post.
 field wechat_protocol::sns::SnsPost::text | alloc::string::String | Post text. Empty when the description had none.
 field wechat_protocol::sns::SnsPost::username | alloc::string::String | Author username.
+field wechat_protocol::sns::UploadedImage::thumb_url | alloc::string::String | Preview address. Empty when the reply had only one address.
+field wechat_protocol::sns::UploadedImage::url | alloc::string::String | Remote image address.
 field wechat_protocol::sticker_packs::StickerPackCaption::captions | alloc::vec::Vec<(alloc::string::String, alloc::string::String)> | Official language/text pairs; empty values are omitted.
 field wechat_protocol::sticker_packs::StickerPackCaption::id | alloc::string::String | Content MD5 used to join the row to an item.
 field wechat_protocol::sticker_packs::StickerPackCaptions::items | alloc::vec::Vec<wechat_protocol::sticker_packs::StickerPackCaption> | Caption rows in service order.
@@ -1097,6 +1103,7 @@ fn wechat_protocol::AsyncAccountRequest::cdn_config | async fn(&mut self) -> any
 fn wechat_protocol::AsyncAccountRequest::channels_media | async fn(&mut self, post: &wechat_protocol::client::channels::ChannelsPost, ticket: &wechat_protocol::client::channels::ChannelsTicket, page: &wechat_protocol::client::channels::ChannelsPage) -> anyhow::Result<wechat_protocol::client::channels::ChannelsMedia> | Request a Channels post's detail and its single video's fresh playback material.
 fn wechat_protocol::AsyncAccountRequest::channels_page | async fn(&mut self, post: &wechat_protocol::client::channels::ChannelsPost) -> anyhow::Result<wechat_protocol::client::channels::ChannelsPage> | Request the authenticated page address for a Channels post. Submitted once.
 fn wechat_protocol::AsyncAccountRequest::channels_ticket | async fn(&mut self) -> anyhow::Result<wechat_protocol::client::channels::ChannelsTicket> | Request a new H5 ticket for Channels post lookups. Submitted once.
+fn wechat_protocol::AsyncAccountRequest::comment_on_moment | async fn(&mut self, id: u64, action: u64, text: &str, reply_id: u64, created_at: u32) -> anyhow::Result<()> | Like a post or add a comment.
 fn wechat_protocol::AsyncAccountRequest::contact_rpc_raw | async fn(&mut self, request: &wechat_protocol::client::contact_requests::ContactRpc) -> anyhow::Result<alloc::vec::Vec<u8>> | Return protected authenticated contact reply bytes before interpretation.
 fn wechat_protocol::AsyncAccountRequest::contact_sync | async fn(&mut self, cursor: &[u8], message_cursor: &[u8], continuation: bool) -> anyhow::Result<wechat_protocol::contact_sync::ContactSyncBatch> | Read one contact-sync page.
 fn wechat_protocol::AsyncAccountRequest::custom_stickers_raw | async fn(&mut self, request: &[u8]) -> anyhow::Result<alloc::vec::Vec<u8>> | Return one custom-list or metadata reply for caller-owned receipt retention.
@@ -1120,6 +1127,8 @@ fn wechat_protocol::AsyncAccountRequest::lookup_room_raw | async fn(&mut self, r
 fn wechat_protocol::AsyncAccountRequest::lookup_room_receipt | async fn(&mut self, room: &str, version: u32) -> anyhow::Result<wechat_protocol::client::group_inventory::MetadataReply<wechat_protocol::wire::RoomRoster>> | Read one group's member roster with its raw reply bytes.
 fn wechat_protocol::AsyncAccountRequest::mutate_custom_sticker | async fn(&mut self, id: &str, action: &wechat_protocol::custom_stickers::CustomStickerMutation) -> anyhow::Result<alloc::vec::Vec<u8>> | Submit one journaled Saved membership/placement intent and return the raw reply.
 fn wechat_protocol::AsyncAccountRequest::notify_read_session | async fn(&mut self, request: &wechat_protocol::client::status_notify::SessionReadNotification) -> anyhow::Result<wechat_protocol::client::status_notify::SessionReadReply> | Tell the server a conversation was read.
+fn wechat_protocol::AsyncAccountRequest::operate_on_moment | async fn(&mut self, id: u64, op_type: u64) -> anyhow::Result<()> | Remove a like or delete a post.
+fn wechat_protocol::AsyncAccountRequest::post_moments | async fn(&mut self, xml: &str, private: bool, client_id: &str) -> anyhow::Result<wechat_protocol::sns_object::SnsPost> | Publish one Moments post.
 fn wechat_protocol::AsyncAccountRequest::probe_moments_timeline | async fn(&mut self) -> anyhow::Result<wechat_protocol::moments_timeline::TimelinePage> | Read the first page of this account's Moments timeline. Counts only.
 fn wechat_protocol::AsyncAccountRequest::read_moments_object | async fn(&mut self, id: u64) -> anyhow::Result<wechat_protocol::sns_object::SnsPost> | Read one Moments post.
 fn wechat_protocol::AsyncAccountRequest::read_moments_timeline | async fn(&mut self, max_id: u64) -> anyhow::Result<wechat_protocol::sns::SnsPage> | Read one page of this account's Moments timeline.
@@ -1150,6 +1159,7 @@ fn wechat_protocol::AsyncAccountRequest::sticker_pack_detail_raw | async fn(&mut
 fn wechat_protocol::AsyncAccountRequest::sticker_pack_page_raw | async fn(&mut self, feed: wechat_protocol::sticker_packs::StickerPackFeed, cursor: &[u8]) -> anyhow::Result<alloc::vec::Vec<u8>> | Read a native pack-list page as raw reply bytes.
 fn wechat_protocol::AsyncAccountRequest::sync | async fn(&mut self, cursor: &[u8]) -> anyhow::Result<wechat_protocol::wire::SyncBatch> | Fetch one sync page.
 fn wechat_protocol::AsyncAccountRequest::sync_scene | async fn(&mut self, cursor: &[u8], scene: u32) -> anyhow::Result<wechat_protocol::wire::SyncBatch> | Fetch one sync page for `scene` (6 or 7).
+fn wechat_protocol::AsyncAccountRequest::upload_moments_image | async fn(&mut self, bytes: &[u8], client_id: &str) -> anyhow::Result<wechat_protocol::sns_write::UploadedImage> | Upload one Moments image.
 fn wechat_protocol::AsyncAccountRequest::upload_sticker_chunk | async fn(&mut self, source: &[u8], offset: u32) -> anyhow::Result<wechat_protocol::sticker_upload::StickerUploadAcknowledgement> | Submit one direct sticker upload chunk. Journal the attempt before calling.
 fn wechat_protocol::AsyncAccountRequest::upload_sticker_chunk_raw | async fn(&mut self, source: &[u8], offset: u32) -> anyhow::Result<alloc::vec::Vec<u8>> | Submit one direct sticker upload chunk and return its raw acknowledgement.
 fn wechat_protocol::AsyncPushConnection::close | async fn(self) -> anyhow::Result<()> | Best-effort graceful close of the underlying stream.
@@ -1186,6 +1196,7 @@ fn wechat_protocol::NativeClient::cdn_config | async fn(&self) -> anyhow::Result
 fn wechat_protocol::NativeClient::channels_media | async fn(&self, post: &wechat_protocol::client::channels::ChannelsPost, ticket: &wechat_protocol::client::channels::ChannelsTicket, page: &wechat_protocol::client::channels::ChannelsPage) -> anyhow::Result<wechat_protocol::client::channels::ChannelsMedia> | Request a Channels post's detail and return its single video's fresh playback material. Submitted once.
 fn wechat_protocol::NativeClient::channels_page | async fn(&self, post: &wechat_protocol::client::channels::ChannelsPost) -> anyhow::Result<wechat_protocol::client::channels::ChannelsPage> | Request the authenticated page address for a Channels post. Submitted once.
 fn wechat_protocol::NativeClient::channels_ticket | async fn(&self) -> anyhow::Result<wechat_protocol::client::channels::ChannelsTicket> | Request a new H5 ticket for Channels post lookups. Submitted once, without renewal or retry.
+fn wechat_protocol::NativeClient::comment_on_moment | async fn(&self, id: u64, action: u64, text: &str, reply_id: u64, created_at: u32) -> anyhow::Result<()> | Like a post, or add a text comment. `action` is 1 or 2.
 fn wechat_protocol::NativeClient::complete_login_async | async fn(&self, attempt: &mut wechat_protocol::client::LoginAttempt) -> anyhow::Result<wechat_protocol::client::AccountState> | Asynchronously exchange an approved challenge for secret account credentials once using this client's [`crate::transport::ProtocolTransport`].
 fn wechat_protocol::NativeClient::contact_rpc_raw | async fn(&self, request: &wechat_protocol::client::contact_requests::ContactRpc) -> anyhow::Result<alloc::vec::Vec<u8>> | Return authenticated contact reply bytes for protected caller-owned receipt storage.
 fn wechat_protocol::NativeClient::contact_sync | async fn(&self, cursor: &[u8], message_cursor: &[u8], continuation: bool) -> anyhow::Result<wechat_protocol::contact_sync::ContactSyncBatch> | MISSING DOC
@@ -1215,8 +1226,10 @@ fn wechat_protocol::NativeClient::lookup_room_receipt | async fn(&self, room_id:
 fn wechat_protocol::NativeClient::mutate_custom_sticker | async fn(&self, id: &str, action: &wechat_protocol::custom_stickers::CustomStickerMutation) -> anyhow::Result<alloc::vec::Vec<u8>> | Submit one journaled Saved mutation and return the original response even on service rejection. Retain it before decoding and then refresh the list. A transport error after submission leaves an uncertain outcome.
 fn wechat_protocol::NativeClient::notify_read_session | async fn(&self, notification: &wechat_protocol::client::status_notify::SessionReadNotification) -> anyhow::Result<wechat_protocol::client::status_notify::SessionReadReply> | MISSING DOC
 fn wechat_protocol::NativeClient::open_push_connection | async fn(&self) -> anyhow::Result<wechat_protocol::client::account::push::AsyncPushConnection> | Open an authenticated asynchronous notification connection using this client's [`crate::transport::ProtocolTransport`].
+fn wechat_protocol::NativeClient::operate_on_moment | async fn(&self, id: u64, op_type: u64) -> anyhow::Result<()> | Apply one object operation, such as removing a like or deleting a post.
 fn wechat_protocol::NativeClient::poll_login_async | async fn(&self, attempt: &mut wechat_protocol::client::LoginAttempt) -> anyhow::Result<wechat_protocol::client::LoginStatus> | Asynchronously poll an issued login challenge using this client's [`crate::transport::ProtocolTransport`].
 fn wechat_protocol::NativeClient::poll_login_guarded_async | #[cfg(not(target_arch = \"wasm32\"))] async fn(&self, attempt: &mut wechat_protocol::client::LoginAttempt, deadline: std::time::Instant, cancelled: impl core::ops::function::Fn() -> bool + core::marker::Send + core::marker::Sync + 'static) -> anyhow::Result<wechat_protocol::client::LoginStatus> | As [`Self::poll_login_async`], with a bound on any LAN risk-challenge listener: it closes at `deadline` (or the attempt's 15-minute limit, whichever is first) or as soon as `cancelled` returns true. The guard is polled while the listener runs; it must not block.
+fn wechat_protocol::NativeClient::post_moments | async fn(&self, xml: &str, private: bool, client_id: &str) -> anyhow::Result<wechat_protocol::sns_object::SnsPost> | Publish one Moments post from description XML.
 fn wechat_protocol::NativeClient::prepare_logout | fn(&self) -> anyhow::Result<wechat_protocol::client::account::PendingLogout> | Reserve one terminal operation before the embedding application commits its own local inhibition. No network work is started by reservation.
 fn wechat_protocol::NativeClient::probe_moments_timeline | async fn(&self) -> anyhow::Result<wechat_protocol::moments_timeline::TimelinePage> | Read the first page of this account's Moments timeline.
 fn wechat_protocol::NativeClient::quiesce_and_export | async fn(&self) -> anyhow::Result<wechat_protocol::client::AccountState> | Stop and drain the client, then move its credentials out exactly once. All cloned handles remain stopped and cannot export the transferred state.
@@ -1264,6 +1277,7 @@ fn wechat_protocol::NativeClient::stop | fn(&self) -> anyhow::Result<()> | Fence
 fn wechat_protocol::NativeClient::stopped | async fn(&self) -> anyhow::Result<()> | Completes when this account owner stops, including through another clone.
 fn wechat_protocol::NativeClient::sync | async fn(&self, cursor: &[u8]) -> anyhow::Result<wechat_protocol::wire::SyncBatch> | Fetch one sync page using the owned account. The application still owns command retention, projection and committing the returned cursor.
 fn wechat_protocol::NativeClient::sync_scene | async fn(&self, cursor: &[u8], scene: u32) -> anyhow::Result<wechat_protocol::wire::SyncBatch> | MISSING DOC
+fn wechat_protocol::NativeClient::upload_moments_image | async fn(&self, bytes: &[u8], client_id: &str) -> anyhow::Result<wechat_protocol::sns_write::UploadedImage> | Upload one Moments image and return its remote address.
 fn wechat_protocol::NativeClient::upload_sticker_chunk | async fn(&self, source: &[u8], offset: u32) -> anyhow::Result<wechat_protocol::sticker_upload::StickerUploadAcknowledgement> | Upload one direct custom-sticker chunk. Journal before submission and retain the receipt; failure does not authorize an automatic resend.
 fn wechat_protocol::NativeClient::upload_sticker_chunk_raw | async fn(&self, source: &[u8], offset: u32) -> anyhow::Result<alloc::vec::Vec<u8>> | Submit one direct custom-sticker upload chunk and return its raw acknowledgement for retention before validation. Journal each attempted offset; an error after submission has an uncertain outcome.
 fn wechat_protocol::NativeClient::with_request_options | fn(&self, options: wechat_protocol::client::NativeOptions) -> anyhow::Result<Self> | Change transport deadlines/budgets for a handle while retaining the same account owner, configured transport, and admission rules. This never imports credential state.
@@ -1698,6 +1712,7 @@ fn wechat_protocol::silk::encode | #[cfg(feature = \"voice-silk\")] fn(pcm: &[i1
 fn wechat_protocol::silk::is_silk | fn(input: &[u8]) -> bool | Returns true when `input` begins with a WeChat SILK v3 header (either with its leading byte prefix or bare `#!SILK_V3`).
 fn wechat_protocol::silk::validate_framing | fn(input: &[u8]) -> anyhow::Result<u32> | Validate a WeChat-prefixed `#!SILK_V3` stream's header, packet lengths and duration bounds, returning the total duration in milliseconds.
 fn wechat_protocol::silk::wav | fn(pcm: &[i16]) -> anyhow::Result<alloc::vec::Vec<u8>> | Wrap mono 16 kHz signed 16-bit PCM samples in an uncompressed RIFF/WAVE container.
+fn wechat_protocol::sns::timeline_xml | fn(text: &str, private: bool, images: &[(alloc::string::String, alloc::string::String)]) -> alloc::string::String | Description XML for one new post. `private` is only the author.
 fn wechat_protocol::sticker_packs::decode_sticker_pack_acquisition | fn(raw: &[u8]) -> anyhow::Result<wechat_protocol::media::MediaDescriptor> | Decode the response-bound file-ID, AES key and exact plaintext archive size. The result contains credentials and must not appear in logs or public results.
 fn wechat_protocol::sticker_packs::decode_sticker_pack_captions | fn(raw: &[u8]) -> anyhow::Result<wechat_protocol::sticker_packs::StickerPackCaptions> | Decode captions by MD5/language rather than assuming positional correspondence.
 fn wechat_protocol::sticker_packs::decode_sticker_pack_detail | fn(raw: &[u8], expected: &str) -> anyhow::Result<wechat_protocol::sticker_packs::StickerPackDetail> | Decode a detail and its per-item extension, checking requested product identity.
@@ -1931,6 +1946,7 @@ impl core::clone::Clone for wechat_protocol::sns::SnsImage | impl | -
 impl core::clone::Clone for wechat_protocol::sns::SnsLike | impl | -
 impl core::clone::Clone for wechat_protocol::sns::SnsPage | impl | -
 impl core::clone::Clone for wechat_protocol::sns::SnsPost | impl | -
+impl core::clone::Clone for wechat_protocol::sns::UploadedImage | impl | -
 impl core::clone::Clone for wechat_protocol::sticker_packs::StickerPackCaption | impl | -
 impl core::clone::Clone for wechat_protocol::sticker_packs::StickerPackCaptions | impl | -
 impl core::clone::Clone for wechat_protocol::sticker_packs::StickerPackDetail | impl | -
@@ -2054,6 +2070,7 @@ impl core::cmp::Eq for wechat_protocol::sns::SnsImage | impl | -
 impl core::cmp::Eq for wechat_protocol::sns::SnsLike | impl | -
 impl core::cmp::Eq for wechat_protocol::sns::SnsPage | impl | -
 impl core::cmp::Eq for wechat_protocol::sns::SnsPost | impl | -
+impl core::cmp::Eq for wechat_protocol::sns::UploadedImage | impl | -
 impl core::cmp::Eq for wechat_protocol::transport::DestinationPolicy | impl | -
 impl core::cmp::Eq for wechat_protocol::transport::HttpMethod | impl | -
 impl core::cmp::Eq for wechat_protocol::transport::ReadOutcome | impl | -
@@ -2152,6 +2169,7 @@ impl core::cmp::PartialEq for wechat_protocol::sns::SnsImage | impl | -
 impl core::cmp::PartialEq for wechat_protocol::sns::SnsLike | impl | -
 impl core::cmp::PartialEq for wechat_protocol::sns::SnsPage | impl | -
 impl core::cmp::PartialEq for wechat_protocol::sns::SnsPost | impl | -
+impl core::cmp::PartialEq for wechat_protocol::sns::UploadedImage | impl | -
 impl core::cmp::PartialEq for wechat_protocol::transport::DestinationPolicy | impl | -
 impl core::cmp::PartialEq for wechat_protocol::transport::HttpMethod | impl | -
 impl core::cmp::PartialEq for wechat_protocol::transport::ReadOutcome | impl | -
@@ -2319,6 +2337,7 @@ impl core::fmt::Debug for wechat_protocol::sns::SnsImage | impl | -
 impl core::fmt::Debug for wechat_protocol::sns::SnsLike | impl | -
 impl core::fmt::Debug for wechat_protocol::sns::SnsPage | impl | -
 impl core::fmt::Debug for wechat_protocol::sns::SnsPost | impl | -
+impl core::fmt::Debug for wechat_protocol::sns::UploadedImage | impl | -
 impl core::fmt::Debug for wechat_protocol::sticker_packs::StickerPackFeed | impl | -
 impl core::fmt::Debug for wechat_protocol::sticker_upload::StickerUploadAcknowledgement | impl | -
 impl core::fmt::Debug for wechat_protocol::transport::DestinationPolicy | impl | -
@@ -2497,6 +2516,7 @@ impl core::marker::StructuralPartialEq for wechat_protocol::sns::SnsImage | impl
 impl core::marker::StructuralPartialEq for wechat_protocol::sns::SnsLike | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::sns::SnsPage | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::sns::SnsPost | impl | -
+impl core::marker::StructuralPartialEq for wechat_protocol::sns::UploadedImage | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::transport::DestinationPolicy | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::transport::HttpMethod | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::transport::ReadOutcome | impl | -
@@ -2939,6 +2959,7 @@ struct wechat_protocol::sns::SnsImage | struct { public fields } | An image refe
 struct wechat_protocol::sns::SnsLike | struct { public fields } | One like.
 struct wechat_protocol::sns::SnsPage | struct { public fields } | Posts from one timeline or user-page reply.
 struct wechat_protocol::sns::SnsPost | struct { public fields } | A post returned by a Moments read.
+struct wechat_protocol::sns::UploadedImage | struct { public fields } | An uploaded image address. The bytes are not kept.
 struct wechat_protocol::sticker_packs::StickerPackCaption | struct { public fields } | Localized captions supplied for one pack item.
 struct wechat_protocol::sticker_packs::StickerPackCaptions | struct { public fields } | Caption response retained separately from pack content readiness.
 struct wechat_protocol::sticker_packs::StickerPackDetail | struct { public fields } | Pack detail, independent of account membership and downloaded content.

@@ -99,6 +99,7 @@ pub mod openim;
 pub mod pat;
 pub mod sns;
 mod sns_object;
+mod sns_write;
 pub use openim::{OpenImContact, OpenImServiceError};
 pub mod protobuf;
 pub mod push;

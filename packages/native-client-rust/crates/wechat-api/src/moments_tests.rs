@@ -122,19 +122,19 @@ fn moment(id: &str, author: &str, mode: MomentVisibilityMode) -> Moment {
 }
 
 #[tokio::test]
-async fn native_account_refuses_before_sending() {
+async fn native_share_lists_are_refused_before_sending() {
     let (_temp, _core, _moments, app) = setup(false);
     let (status, body) = call(
         &app,
         "POST",
         "/v1/accounts/one/moments",
-        Some(json!({"text": "hello"})),
+        Some(json!({"text": "hello", "visibility": {"mode": "shareWith", "usernames": ["ab"]}})),
         Some("native-post-1"),
         OWNER,
     )
     .await;
-    assert_eq!(status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(code(&body), Some("moments_protocol_unavailable"));
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(code(&body), Some("moments_visibility_unsupported"));
 }
 
 #[tokio::test]

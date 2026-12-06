@@ -62,6 +62,14 @@ pub(crate) enum MomentsCommand {
         #[arg(long)]
         idempotency_key: String,
     },
+    /// Delete one of this account's Moments posts.
+    Delete {
+        /// Post id.
+        id: String,
+        /// Key that makes a retry return the original deletion.
+        #[arg(long)]
+        idempotency_key: String,
+    },
     /// Comment on a Moments post, or reply to one of its comments.
     Comment {
         /// Post id.
@@ -175,6 +183,19 @@ pub(crate) async fn run(remote: &Remote, command: MomentsCommand) -> Result<Valu
                 remote,
                 Method::DELETE,
                 &format!("moments/{}/likes", encode(&id)),
+                None,
+                &idempotency_key,
+            )
+            .await
+        }
+        MomentsCommand::Delete {
+            id,
+            idempotency_key,
+        } => {
+            write(
+                remote,
+                Method::DELETE,
+                &format!("moments/{}", encode(&id)),
                 None,
                 &idempotency_key,
             )

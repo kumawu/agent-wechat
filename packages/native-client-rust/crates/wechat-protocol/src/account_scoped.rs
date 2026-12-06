@@ -421,6 +421,18 @@ impl AsyncAccountRequest {
         /// Read one Moments post.
         read_moments_object(id: u64) -> crate::sns::SnsPost);
     scoped!(
+        /// Upload one Moments image.
+        upload_moments_image(bytes: &[u8], client_id: &str) -> crate::sns::UploadedImage);
+    scoped!(
+        /// Publish one Moments post.
+        post_moments(xml: &str, private: bool, client_id: &str) -> crate::sns::SnsPost);
+    scoped!(
+        /// Like a post or add a comment.
+        comment_on_moment(id: u64, action: u64, text: &str, reply_id: u64, created_at: u32) -> ());
+    scoped!(
+        /// Remove a like or delete a post.
+        operate_on_moment(id: u64, op_type: u64) -> ());
+    scoped!(
         /// Tell the server a conversation was read.
         notify_read_session(request: &crate::SessionReadNotification) -> crate::SessionReadReply);
     scoped!(

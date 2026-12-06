@@ -123,6 +123,27 @@ fn a_reply_names_the_comment_it_answers() {
 }
 
 #[test]
+fn the_author_can_delete_a_post() {
+    let moments = MemoryMoments::new();
+    let me = state("me");
+    let created = moments
+        .post(&me, "note", &[], &MomentVisibility::default())
+        .unwrap();
+    let deleted = moments.delete(&me, &created.id).unwrap();
+    assert_eq!(deleted.id, created.id);
+    assert!(moments.get(&me, &created.id).is_err());
+    let other = moments
+        .post(
+            &state("friend"),
+            "theirs",
+            &[],
+            &MomentVisibility::default(),
+        )
+        .unwrap();
+    assert!(moments.delete(&me, &other.id).is_err());
+}
+
+#[test]
 fn unavailable_moments_submit_nothing() {
     let error = UnavailableMoments
         .post(&state("me"), "text", &[], &MomentVisibility::default())

@@ -9,6 +9,9 @@ use crate::{wire, AccountState};
 use anyhow::{bail, ensure, Result};
 
 pub use crate::sns_object::{SnsComment, SnsImage, SnsLike, SnsPost};
+pub use crate::sns_write::{
+    timeline_xml, UploadedImage, COMMENT_ACTION, DELETE_OP, LIKE_ACTION, UNLIKE_OP,
+};
 
 pub(crate) const TIMELINE_CGI: u16 = 211;
 pub(crate) const TIMELINE_PATH: &str = "/cgi-bin/micromsg-bin/mmsnstimeline";
@@ -85,7 +88,7 @@ pub(crate) fn decode_detail(bytes: &[u8]) -> Result<SnsPost> {
     }
 }
 
-fn accepted(fields: &[p::Field]) -> Result<()> {
+pub(crate) fn accepted(fields: &[p::Field]) -> Result<()> {
     let code = p::base_code(fields)?;
     if code == 0 {
         Ok(())

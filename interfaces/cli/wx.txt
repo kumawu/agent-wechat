@@ -686,6 +686,9 @@ wx moments comment --idempotency-key | required, takes <IDEMPOTENCY_KEY> | Key t
 wx moments comment --reply-to | takes <REPLY_TO> | Comment id to reply to
 wx moments comment --text | required, takes <TEXT> | Comment text
 wx moments comment <ID> | position 1, required | Post id
+wx moments delete | - | Delete one of this account's Moments posts
+wx moments delete --idempotency-key | required, takes <IDEMPOTENCY_KEY> | Key that makes a retry return the original deletion
+wx moments delete <ID> | position 1, required | Post id
 wx moments get | - | Read one Moments post
 wx moments get <ID> | position 1, required | Post id from a list or an earlier write
 wx moments like | - | Like a Moments post
