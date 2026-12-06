@@ -49,7 +49,7 @@ A non-zero service code, a reply this build cannot read, or a transport failure 
 
 `wx dev moments-post-preview --text "..." --visibility private` prints the post body that would be sent: field numbers, lengths, and XML element names. It does not open a connection and does not print the text. Field 1 still uses a stand-in device id, so its byte length is not the signed-in account's. `deviceType` and `clientVersionHex` are the Linux identity this build logs in with (`UnifiedPCLinux x86_64`, `0xf2741d1a`). `baseRequestMatchesTimeline` is true when those bytes are the same as a timeline read, and the client id length is the 32 lowercase hex characters the live post sends.
 
-`wx dev moments-sync-preview` prints the Moments sync request the same way: field numbers 1, 2 and 3, selector 509, and an empty key. It does not open a connection. `wx dev moments-sync-probe` sends that read once when the daemon was started with `--moments-probe` or `AGENT_WECHAT_MOMENTS_PROBE=1`. The reply reports the CGI, return codes, and top-level field numbers and lengths. It does not print the sync key or command contents, and it does not change a post.
+`wx dev moments-sync-preview` prints the Moments sync request the same way: field numbers 1, 2 and 3, selector 509, and an empty key. It does not open a connection. `wx dev moments-sync-probe` sends that read once when the daemon was started with `--moments-probe` or `AGENT_WECHAT_MOMENTS_PROBE=1`. The reply reports the CGI, return codes, top-level field numbers and lengths, and the value of a top-level varint. It does not print the sync key or command contents, and it does not change a post.
 
 ## Publish a post
 

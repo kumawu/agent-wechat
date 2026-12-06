@@ -95,7 +95,8 @@ fn empty(failure: Option<String>, elapsed_ms: u64) -> MomentsShapeReport {
     }
 }
 
-/// Top-level fields only. Nested bytes stay a length, so a key or command is not copied.
+/// Top-level fields only. A top-level varint is a flag, not a key. Nested bytes
+/// stay a length, so a key or command is not copied.
 fn outline(bytes: &[u8]) -> Vec<MomentsFieldShape> {
     let Ok(fields) = protobuf::decode(bytes) else {
         return Vec::new();
@@ -103,24 +104,25 @@ fn outline(bytes: &[u8]) -> Vec<MomentsFieldShape> {
     fields
         .iter()
         .map(|field| match &field.value {
-            Value::Varint(_) => shape(field.number, "varint", None),
-            Value::Fixed32(_) => shape(field.number, "fixed32", Some(4)),
-            Value::Fixed64(_) => shape(field.number, "fixed64", Some(8)),
+            Value::Varint(value) => shape(field.number, "varint", None, Some(value.to_string())),
+            Value::Fixed32(_) => shape(field.number, "fixed32", Some(4), None),
+            Value::Fixed64(_) => shape(field.number, "fixed64", Some(8), None),
             Value::Bytes(body) => shape(
                 field.number,
                 "bytes",
                 Some(u32::try_from(body.len()).unwrap_or(u32::MAX)),
+                None,
             ),
         })
         .collect()
 }
 
-fn shape(number: u32, wire: &str, len: Option<u32>) -> MomentsFieldShape {
+fn shape(number: u32, wire: &str, len: Option<u32>, varint: Option<String>) -> MomentsFieldShape {
     MomentsFieldShape {
         number,
         wire: wire.to_owned(),
         len,
-        varint: None,
+        varint,
         fields: Vec::new(),
         tags: Vec::new(),
     }
@@ -142,6 +144,7 @@ mod tests {
         assert!(fields[0].fields.is_empty());
         assert!(fields[0].varint.is_none());
         assert_eq!(fields[1].wire, "varint");
+        assert_eq!(fields[1].varint.as_deref(), Some("1"));
         let rendered = serde_json::to_string(&fields).unwrap();
         assert!(!rendered.contains("wxid"));
         assert!(!rendered.contains("https://"));
