@@ -10283,6 +10283,51 @@
         ]
       }
     },
+    "/v1/accounts/{a}/dev/moments-sync-probe": {
+      "post": {
+        "operationId": "momentsSyncProbe",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MomentsShapeReport"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Read Moments sync once and return field lengths. Off unless the probe is enabled.",
+        "tags": [
+          "dev"
+        ]
+      }
+    },
     "/v1/accounts/{a}/dev/moments-timeline-probe": {
       "post": {
         "operationId": "momentsTimelineProbe",

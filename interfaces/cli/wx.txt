@@ -470,6 +470,8 @@ wx dev moments-shape | - | Print field numbers and lengths for one Moments read.
 wx dev moments-shape --cursor | takes <CURSOR> | Page cursor. Use the id printed by a previous timeline read
 wx dev moments-shape --post | takes <POST> | Post id to read
 wx dev moments-shape --user | takes <USER> | Read this person's posts. The name is sent and is not printed
+wx dev moments-sync-preview | - | Print a Moments sync request locally. No network and no account fields
+wx dev moments-sync-probe | - | Read Moments sync once. Lengths only. Requires the probe switch
 wx events | - | Read account events or watch for new events
 wx events --after | takes <AFTER> | Start after this event cursor, such as the last one you processed. Without it, a listing shows the most recent events and --watch starts from the newest event
 wx events --watch | switch | Keep printing new events as they arrive instead of listing once

@@ -5,6 +5,12 @@ use super::*;
 pub(crate) enum DevCommand {
     /// Read this account's Moments timeline once and print only a count.
     MomentsProbe,
+    /// Print a Moments sync request locally. No network and no account fields.
+    #[command(name = "moments-sync-preview")]
+    SyncPreview,
+    /// Read Moments sync once. Lengths only. Requires the probe switch.
+    #[command(name = "moments-sync-probe")]
+    SyncProbe,
     /// Print a post body locally. No network, no post text, and no account fields.
     #[command(name = "moments-post-preview")]
     PostPreview {
@@ -44,6 +50,12 @@ pub(crate) async fn run(remote: &Remote, command: DevCommand) -> Result<Value> {
         DevCommand::MomentsProbe => {
             remote
                 .post(&remote.path("dev/moments-timeline-probe")?, json!({}))
+                .await
+        }
+        DevCommand::SyncPreview => wechat_protocol::sns::preview_sync(),
+        DevCommand::SyncProbe => {
+            remote
+                .post(&remote.path("dev/moments-sync-probe")?, json!({}))
                 .await
         }
         DevCommand::PostPreview { text, visibility } => preview_post(&text, &visibility),

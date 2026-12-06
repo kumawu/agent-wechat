@@ -421,6 +421,9 @@ impl AsyncAccountRequest {
         /// Read one Moments post.
         read_moments_object(id: u64) -> crate::sns::SnsPost);
     scoped!(
+        /// Read one Moments sync reply. The payload is not interpreted.
+        read_moments_sync() -> Vec<u8>);
+    scoped!(
         /// Read one Moments reply body without interpreting it.
         read_moments_reply(
             kind: crate::sns::MomentsReadKind,

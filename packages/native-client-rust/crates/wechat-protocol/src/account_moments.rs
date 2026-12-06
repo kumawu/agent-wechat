@@ -188,6 +188,28 @@ impl NativeClient {
         )
     }
 
+    /// Read one Moments sync reply and return the business body without interpreting it.
+    ///
+    /// The key in the reply is not stored. A non-zero envelope is
+    /// [`crate::moments::MomentsFailure`].
+    pub async fn read_moments_sync(&self) -> Result<Vec<u8>> {
+        explained(
+            "mmsnssync",
+            crate::sns_sync::CGI,
+            self.account_single_rpc(
+                |state| {
+                    Ok((
+                        crate::sns_sync::CGI,
+                        Cow::Borrowed(crate::sns_sync::PATH),
+                        crate::sns_sync::request(state)?,
+                    ))
+                },
+                |_, raw| Ok(raw),
+            )
+            .await,
+        )
+    }
+
     /// Read one Moments reply and return the business body without interpreting it.
     ///
     /// `id` is the page cursor for a timeline or a user page, and the post id

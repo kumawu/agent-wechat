@@ -5,6 +5,7 @@ use super::*;
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .api_route("/v1/accounts/{a}/dev/moments-timeline-probe", post(probe))
+        .api_route("/v1/accounts/{a}/dev/moments-sync-probe", post(sync_probe))
         .api_route("/v1/accounts/{a}/dev/moments-shape", post(shape))
 }
 
@@ -20,6 +21,22 @@ async fn probe(
     let core = app.core.clone();
     let report = work(move || core.probe_moments_timeline(&account)).await?;
     checked::<wechat_core::MomentsProbeReport>(
+        serde_json::to_value(report).map_err(anyhow::Error::from)?,
+    )
+}
+
+async fn sync_probe(
+    State(app): State<App>,
+    Extension(claims): Extension<Claims>,
+    Path(account): Path<String>,
+) -> ApiResult<Json<Value>> {
+    if !app.moments_probe {
+        return Err(ApiError(StatusCode::NOT_FOUND, "not_found"));
+    }
+    claims.require(Some(&account), "admin")?;
+    let core = app.core.clone();
+    let report = work(move || core.probe_moments_sync(&account)).await?;
+    checked::<wechat_core::MomentsShapeReport>(
         serde_json::to_value(report).map_err(anyhow::Error::from)?,
     )
 }
@@ -96,5 +113,22 @@ mod tests {
         assert!(body.get("authorId").is_none());
         let rendered = body.to_string();
         assert!(!rendered.contains("wxid"));
+    }
+
+    #[tokio::test]
+    async fn the_sync_probe_is_absent_until_enabled() {
+        let (_temp, router) = app(false);
+        let response = router
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/accounts/one/dev/moments-sync-probe")
+                    .header("authorization", format!("Bearer {OWNER}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 }

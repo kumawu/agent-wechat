@@ -118,6 +118,13 @@ pub(crate) fn local_command(cli: &Cli, output: Output) -> Result<bool> {
         output.print(&dev_cli::preview_post(text, visibility)?)?;
         return Ok(true);
     }
+    if let Command::Dev {
+        command: dev_cli::DevCommand::SyncPreview,
+    } = cli.command
+    {
+        output.print(&wechat_protocol::sns::preview_sync()?)?;
+        return Ok(true);
+    }
     if let Command::Feedback { open } = cli.command {
         feedback::run(open, cli.json)?;
         return Ok(true);

@@ -1141,6 +1141,7 @@ fn wechat_protocol::AsyncAccountRequest::post_moments | async fn(&mut self, xml:
 fn wechat_protocol::AsyncAccountRequest::probe_moments_timeline | async fn(&mut self) -> anyhow::Result<wechat_protocol::moments_timeline::TimelinePage> | Read the first page of this account's Moments timeline. Counts only.
 fn wechat_protocol::AsyncAccountRequest::read_moments_object | async fn(&mut self, id: u64) -> anyhow::Result<wechat_protocol::sns_object::SnsPost> | Read one Moments post.
 fn wechat_protocol::AsyncAccountRequest::read_moments_reply | async fn(&mut self, kind: wechat_protocol::sns::MomentsReadKind, username: core::option::Option<&str>, id: u64) -> anyhow::Result<alloc::vec::Vec<u8>> | Read one Moments reply body without interpreting it.
+fn wechat_protocol::AsyncAccountRequest::read_moments_sync | async fn(&mut self) -> anyhow::Result<alloc::vec::Vec<u8>> | Read one Moments sync reply. The payload is not interpreted.
 fn wechat_protocol::AsyncAccountRequest::read_moments_timeline | async fn(&mut self, max_id: u64) -> anyhow::Result<wechat_protocol::sns::SnsPage> | Read one page of this account's Moments timeline.
 fn wechat_protocol::AsyncAccountRequest::read_moments_user_page | async fn(&mut self, username: &str, max_id: u64) -> anyhow::Result<wechat_protocol::sns::SnsPage> | Read one page of one person's Moments posts.
 fn wechat_protocol::AsyncAccountRequest::recall_message | async fn(&mut self, request: &wechat_protocol::client::revoke::MessageRecall) -> anyhow::Result<wechat_protocol::client::revoke::MessageRecallReply> | Recall one sent message.
@@ -1245,6 +1246,7 @@ fn wechat_protocol::NativeClient::probe_moments_timeline | async fn(&self) -> an
 fn wechat_protocol::NativeClient::quiesce_and_export | async fn(&self) -> anyhow::Result<wechat_protocol::client::AccountState> | Stop and drain the client, then move its credentials out exactly once. All cloned handles remain stopped and cannot export the transferred state.
 fn wechat_protocol::NativeClient::read_moments_object | async fn(&self, id: u64) -> anyhow::Result<wechat_protocol::sns_object::SnsPost> | Read one Moments post.
 fn wechat_protocol::NativeClient::read_moments_reply | async fn(&self, kind: wechat_protocol::sns::MomentsReadKind, username: core::option::Option<&str>, id: u64) -> anyhow::Result<alloc::vec::Vec<u8>> | Read one Moments reply and return the business body without interpreting it.
+fn wechat_protocol::NativeClient::read_moments_sync | async fn(&self) -> anyhow::Result<alloc::vec::Vec<u8>> | Read one Moments sync reply and return the business body without interpreting it.
 fn wechat_protocol::NativeClient::read_moments_timeline | async fn(&self, max_id: u64) -> anyhow::Result<wechat_protocol::sns::SnsPage> | Read one page of this account's Moments timeline.
 fn wechat_protocol::NativeClient::read_moments_user_page | async fn(&self, username: &str, max_id: u64) -> anyhow::Result<wechat_protocol::sns::SnsPage> | Read one page of `username`'s Moments posts.
 fn wechat_protocol::NativeClient::recall_message | async fn(&self, request: &wechat_protocol::client::revoke::MessageRecall) -> anyhow::Result<wechat_protocol::client::revoke::MessageRecallReply> | MISSING DOC
@@ -1729,6 +1731,7 @@ fn wechat_protocol::silk::validate_framing | fn(input: &[u8]) -> anyhow::Result<
 fn wechat_protocol::silk::wav | fn(pcm: &[i16]) -> anyhow::Result<alloc::vec::Vec<u8>> | Wrap mono 16 kHz signed 16-bit PCM samples in an uncompressed RIFF/WAVE container.
 fn wechat_protocol::sns::post_client_id | fn(text: &str, private: bool, image_ids: &[&str]) -> alloc::string::String | Client id sent with a post: 32 lowercase hex characters.
 fn wechat_protocol::sns::preview_post | fn(text: &str, private: bool) -> anyhow::Result<serde_json::value::Value> | Field numbers and lengths of one post body. Byte contents are not included.
+fn wechat_protocol::sns::preview_sync | fn() -> anyhow::Result<serde_json::value::Value> | Field numbers of one sync request. Byte contents are not included.
 fn wechat_protocol::sns::reply_status | fn(bytes: &[u8]) -> core::option::Option<(i32, core::option::Option<alloc::string::String>)> | Return code and server error text from a Moments body, when it has a base response.
 fn wechat_protocol::sns::timeline_xml | fn(text: &str, private: bool, images: &[(alloc::string::String, alloc::string::String)]) -> alloc::string::String | Description XML for one new post. `private` is only the author.
 fn wechat_protocol::sticker_packs::decode_sticker_pack_acquisition | fn(raw: &[u8]) -> anyhow::Result<wechat_protocol::media::MediaDescriptor> | Decode the response-bound file-ID, AES key and exact plaintext archive size. The result contains credentials and must not appear in logs or public results.

@@ -9,6 +9,7 @@ use crate::{wire, AccountState};
 use anyhow::{bail, ensure, Result};
 
 pub use crate::sns_object::{SnsComment, SnsImage, SnsLike, SnsPost};
+pub use crate::sns_sync::preview_sync;
 pub use crate::sns_write::{
     post_client_id, preview_post, timeline_xml, UploadedImage, COMMENT_ACTION, DELETE_OP,
     LIKE_ACTION, UNLIKE_OP,

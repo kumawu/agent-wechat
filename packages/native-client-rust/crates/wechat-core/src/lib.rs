@@ -81,6 +81,7 @@ mod moments;
 mod moments_live;
 mod moments_probe;
 mod moments_shape;
+mod moments_sync_probe;
 mod moments_write;
 pub use moments_probe::MomentsProbeReport;
 pub use moments_shape::{
