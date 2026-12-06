@@ -7,8 +7,8 @@ import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
 Read Moments posts, publish one, and like or comment on it. Reads need the `read` scope. Writes need the `send` scope and an `Idempotency-Key`, the same as [sending a message](/use/send/).
 
-<Aside type="caution" title="The WeChat request is not included">
-This build does not contain the Moments network request. On a signed-in native account every call fails with `moments_protocol_unavailable` and nothing is sent. The local simulator keeps posts in memory for that daemon process, so you can try the commands there. Likes and comments from other people are not delivered on the event stream.
+<Aside type="caution" title="Writes are not sent yet">
+On a signed-in native account, listing the timeline, one person's posts, and one post uses that account. A non-zero service code comes back as `moments_rejected` with `serviceCode` set to that code. Publishing, likes and comments still fail with `moments_protocol_unavailable` and nothing is sent. The local simulator keeps posts in memory for that daemon process. Likes and comments from other people are not delivered on the event stream.
 </Aside>
 
 ## Read posts
@@ -39,7 +39,9 @@ curl -H "Authorization: Bearer $TOKEN" \
 </TabItem>
 </Tabs>
 
-A private post, or one this account is excluded from, is omitted. Asking for it by id returns `moment_not_found`.
+A private post is marked `private`. Other posts this account can see are marked `friends`; a narrower audience is not distinguished. Asking for a post the service does not return yields `moment_not_found`. `nextCursor` is the oldest id on the page. Pass it as `cursor` to read older posts. An empty page is the end.
+
+An image on a post read from the service has `url`, and `thumbUrl` when a preview address was included. `byteLength` is 0 and `sha256` is empty because the bytes are not downloaded. The simulator still returns the size and hash of an image it stored, and omits `url`.
 
 ## Publish a post
 

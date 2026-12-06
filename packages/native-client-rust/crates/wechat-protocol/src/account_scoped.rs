@@ -412,6 +412,15 @@ impl AsyncAccountRequest {
         /// Read the first page of this account's Moments timeline. Counts only.
         probe_moments_timeline() -> crate::moments_timeline::TimelinePage);
     scoped!(
+        /// Read one page of this account's Moments timeline.
+        read_moments_timeline(max_id: u64) -> crate::sns::SnsPage);
+    scoped!(
+        /// Read one page of one person's Moments posts.
+        read_moments_user_page(username: &str, max_id: u64) -> crate::sns::SnsPage);
+    scoped!(
+        /// Read one Moments post.
+        read_moments_object(id: u64) -> crate::sns::SnsPost);
+    scoped!(
         /// Tell the server a conversation was read.
         notify_read_session(request: &crate::SessionReadNotification) -> crate::SessionReadReply);
     scoped!(

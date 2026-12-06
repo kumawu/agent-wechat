@@ -3840,8 +3840,22 @@
             "type": "string"
           },
           "sha256": {
-            "description": "Lowercase hex SHA-256 of the decoded bytes.",
+            "description": "Lowercase hex SHA-256 of the decoded bytes. Empty when the image is only a remote reference.",
             "type": "string"
+          },
+          "thumbUrl": {
+            "description": "Smaller preview address, when the service sent one.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "Remote image address. Absent when this process stored the bytes itself.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [

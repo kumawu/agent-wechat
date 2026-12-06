@@ -64,8 +64,16 @@ pub struct MomentImage {
     /// Decoded size in bytes.
     #[ts(type = "number")]
     pub byte_length: u64,
-    /// Lowercase hex SHA-256 of the decoded bytes.
+    /// Lowercase hex SHA-256 of the decoded bytes. Empty when the image is only a remote reference.
     pub sha256: String,
+    /// Remote image address. Absent when this process stored the bytes itself.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub url: Option<String>,
+    /// Smaller preview address, when the service sent one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub thumb_url: Option<String>,
 }
 
 /// One like on a post.
@@ -200,20 +208,30 @@ pub struct MomentImageBytes {
 }
 
 pub(crate) fn moment_id(value: &str) -> bool {
-    id_of(value, b'm')
+    stand_in_id(value, b'm') || sns_id(value)
 }
 
 pub(crate) fn comment_id(value: &str) -> bool {
-    id_of(value, b'c')
+    stand_in_id(value, b'c') || sns_id(value)
 }
 
-fn id_of(value: &str, prefix: u8) -> bool {
+fn stand_in_id(value: &str, prefix: u8) -> bool {
     let bytes = value.as_bytes();
     bytes.len() == 17
         && bytes[0] == prefix
         && bytes[1..]
             .iter()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+/// A service post or comment id: decimal, no leading zero, at most 20 digits.
+fn sns_id(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    !bytes.is_empty()
+        && bytes.len() <= 20
+        && bytes[0] != b'0'
+        && bytes.iter().all(|byte| byte.is_ascii_digit())
+        && value.parse::<u64>().is_ok()
 }
 
 pub(crate) fn is_username(value: &str) -> bool {
@@ -354,4 +372,21 @@ fn magic(content_type: &str, bytes: &[u8]) -> bool {
 pub(crate) fn check_moment_id(id: &str) -> Result<()> {
     ensure!(moment_id(id), codes::INVALID_MOMENT_REQUEST);
     Ok(())
+}
+
+#[cfg(test)]
+mod id_tests {
+    use super::{comment_id, moment_id};
+
+    #[test]
+    fn decimal_ids_and_stand_ins_are_both_accepted() {
+        assert!(moment_id("m0123456789abcdef"));
+        assert!(comment_id("c0123456789abcdef"));
+        assert!(moment_id("1"));
+        assert!(comment_id("18446744073709551615"));
+        assert!(!moment_id("0"));
+        assert!(!moment_id("01"));
+        assert!(!moment_id("18446744073709551616"));
+        assert!(!moment_id("m0123456789ABCDEF"));
+    }
 }

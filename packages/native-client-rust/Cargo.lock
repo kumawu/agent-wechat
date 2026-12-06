@@ -3257,6 +3257,7 @@ dependencies = [
  "wechat-error",
  "wechat-platform",
  "wechat-profile",
+ "wechat-protocol",
  "wechat-store",
 ]
 

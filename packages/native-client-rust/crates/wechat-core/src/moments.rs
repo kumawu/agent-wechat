@@ -1,6 +1,7 @@
 //! Moments reads and writes. Idempotency receipts live in the account sidecar.
-//! The post itself is not copied into a second settled store: the upstream
-//! either keeps it (the local stand-in) or refuses before sending (native).
+//! The post itself is not copied into a second settled store. A native account
+//! reads through its owner. Writes still refuse before sending until that
+//! request is implemented. The simulator keeps posts in memory.
 
 use super::moments_memory::MomentsWire;
 use super::moments_types::{
@@ -94,6 +95,9 @@ impl Core {
     /// Posts this account can see.
     pub fn list_moments(&self, account: &str, query: MomentQuery) -> Result<MomentPage> {
         query.validate()?;
+        if self.upstream.uses_account_owner() {
+            return self.list_moments_live(account, query);
+        }
         let state = self.account_state(account).context(codes::AUTH_REQUIRED)?;
         self.moments_wire().list(&state, &query)
     }
@@ -101,6 +105,9 @@ impl Core {
     /// One post this account can see.
     pub fn get_moment(&self, account: &str, id: &str) -> Result<Moment> {
         check_moment_id(id)?;
+        if self.upstream.uses_account_owner() {
+            return self.get_moment_live(account, id);
+        }
         let state = self.account_state(account).context(codes::AUTH_REQUIRED)?;
         self.moments_wire().get(&state, id)
     }

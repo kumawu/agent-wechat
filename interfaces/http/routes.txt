@@ -523,7 +523,9 @@ response Moment.images[] | object | One image on a post, without the bytes.
 response Moment.images[].byteLength | integer, required, min 0, format uint64 | Decoded size in bytes.
 response Moment.images[].contentType | string, required | `image/jpeg`, `image/png` or `image/webp`.
 response Moment.images[].id | string, required | Image id, stable for this post.
-response Moment.images[].sha256 | string, required | Lowercase hex SHA-256 of the decoded bytes.
+response Moment.images[].sha256 | string, required | Lowercase hex SHA-256 of the decoded bytes. Empty when the image is only a remote reference.
+response Moment.images[].thumbUrl | string, nullable | Smaller preview address, when the service sent one.
+response Moment.images[].url | string, nullable | Remote image address. Absent when this process stored the bytes itself.
 response Moment.likes | array of object, required | Likes, oldest first.
 response Moment.likes[] | object | One like on a post.
 response Moment.likes[].createdAt | integer, required, format int64 | When the like was recorded, as Unix seconds.
@@ -550,7 +552,9 @@ response MomentPage.items[].images[] | object | One image on a post, without the
 response MomentPage.items[].images[].byteLength | integer, required, min 0, format uint64 | Decoded size in bytes.
 response MomentPage.items[].images[].contentType | string, required | `image/jpeg`, `image/png` or `image/webp`.
 response MomentPage.items[].images[].id | string, required | Image id, stable for this post.
-response MomentPage.items[].images[].sha256 | string, required | Lowercase hex SHA-256 of the decoded bytes.
+response MomentPage.items[].images[].sha256 | string, required | Lowercase hex SHA-256 of the decoded bytes. Empty when the image is only a remote reference.
+response MomentPage.items[].images[].thumbUrl | string, nullable | Smaller preview address, when the service sent one.
+response MomentPage.items[].images[].url | string, nullable | Remote image address. Absent when this process stored the bytes itself.
 response MomentPage.items[].likes | array of object, required | Likes, oldest first.
 response MomentPage.items[].likes[] | object | One like on a post.
 response MomentPage.items[].likes[].createdAt | integer, required, format int64 | When the like was recorded, as Unix seconds.

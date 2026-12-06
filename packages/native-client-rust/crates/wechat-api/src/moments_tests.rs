@@ -316,6 +316,18 @@ async fn post_like_comment_and_replay_the_same_key() {
 }
 
 #[tokio::test]
+async fn a_service_code_is_returned_unchanged() {
+    let response = moment_failure(anyhow::Error::new(
+        wechat_protocol::moments::MomentsRejected { code: -7 },
+    ));
+    assert_eq!(response.status(), StatusCode::BAD_GATEWAY);
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["error"]["code"], "moments_rejected");
+    assert_eq!(body["error"]["serviceCode"], -7);
+}
+
+#[tokio::test]
 async fn a_blank_post_is_rejected() {
     let (_temp, _core, _moments, app) = setup(true);
     let (status, body) = call(

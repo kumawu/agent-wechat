@@ -78,6 +78,7 @@ mod stickers;
 pub use quote_send::QuoteSendReference;
 pub use sticker_types::*;
 mod moments;
+mod moments_live;
 mod moments_probe;
 pub use moments_probe::MomentsProbeReport;
 mod moments_memory;

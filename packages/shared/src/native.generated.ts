@@ -2660,9 +2660,17 @@ contentType: string,
  */
 byteLength: number,
 /**
- * Lowercase hex SHA-256 of the decoded bytes.
+ * Lowercase hex SHA-256 of the decoded bytes. Empty when the image is only a remote reference.
  */
-sha256: string, };
+sha256: string,
+/**
+ * Remote image address. Absent when this process stored the bytes itself.
+ */
+url?: string,
+/**
+ * Smaller preview address, when the service sent one.
+ */
+thumbUrl?: string, };
 export type MomentLike = {
 /**
  * Username of the account that liked the post.

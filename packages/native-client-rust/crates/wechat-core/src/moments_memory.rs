@@ -14,9 +14,9 @@ use wechat_protocol::AccountState;
 
 /// Operations a Moments implementation performs for one signed-in account.
 ///
-/// The built-in native client does not implement this. [`UnavailableMoments`]
-/// reports [`wechat_protocol::moments::unavailable`] and submits nothing. The
-/// local stand-in is [`MemoryMoments`].
+/// Native reads go through the account owner, not this trait. [`UnavailableMoments`]
+/// still reports [`wechat_protocol::moments::unavailable`] for a write this build
+/// does not submit. The local stand-in is [`MemoryMoments`].
 pub trait MomentsWire: Send + Sync {
     /// Posts this account can see, newest first.
     fn list(&self, state: &AccountState, query: &MomentQuery) -> Result<MomentPage>;
@@ -207,6 +207,8 @@ impl MomentsWire for MemoryMoments {
                     content_type: image.content_type.clone(),
                     byte_length: image.bytes.len() as u64,
                     sha256: image.sha256.clone(),
+                    url: None,
+                    thumb_url: None,
                 })
                 .collect(),
             visibility: visibility.clone(),

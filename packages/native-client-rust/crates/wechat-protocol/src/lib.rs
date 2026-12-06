@@ -97,6 +97,8 @@ pub mod moments_timeline;
 mod notice;
 pub mod openim;
 pub mod pat;
+pub mod sns;
+mod sns_object;
 pub use openim::{OpenImContact, OpenImServiceError};
 pub mod protobuf;
 pub mod push;

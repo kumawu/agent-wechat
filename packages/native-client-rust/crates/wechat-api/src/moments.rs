@@ -1,7 +1,11 @@
 //! Moments routes. Reads use the `read` scope. Writes use `send` and require
-//! an idempotency key, the same as message sends.
+//! an idempotency key, the same as message sends. A non-zero service code is
+//! returned as `moments_rejected` with `serviceCode`.
 use super::*;
 use axum::extract::DefaultBodyLimit;
+use axum::response::IntoResponse;
+use serde::de::DeserializeOwned;
+use wechat_error::codes;
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
@@ -31,27 +35,95 @@ pub(super) struct MomentKeyQuery {
     key: String,
 }
 
+enum MomentCall {
+    Failed(anyhow::Error),
+    Worker,
+}
+
+async fn moment_work<T: Send + 'static>(
+    work: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+) -> std::result::Result<T, MomentCall> {
+    match tokio::task::spawn_blocking(work).await {
+        Ok(Ok(value)) => Ok(value),
+        Ok(Err(error)) => Err(MomentCall::Failed(error)),
+        Err(_) => Err(MomentCall::Worker),
+    }
+}
+
+fn moment_failure(error: anyhow::Error) -> Response {
+    let service_code = wechat_protocol::moments::MomentsRejected::find(&error)
+        .map(|rejected| rejected.code)
+        .or_else(|| wechat_protocol::ServiceRejected::find(&error).map(|rejected| rejected.code));
+    if let Some(service_code) = service_code {
+        let body = json!({
+            "error": {"code": codes::MOMENTS_REJECTED.as_str(), "serviceCode": service_code}
+        });
+        return (StatusCode::BAD_GATEWAY, Json(body)).into_response();
+    }
+    ApiError::from(error).into_response()
+}
+
+fn json_reply<T: Serialize + DeserializeOwned>(
+    status: StatusCode,
+    result: std::result::Result<T, MomentCall>,
+) -> Response {
+    let value = match result {
+        Ok(value) => value,
+        Err(MomentCall::Worker) => {
+            return ApiError(StatusCode::INTERNAL_SERVER_ERROR, "worker_failed").into_response();
+        }
+        Err(MomentCall::Failed(error)) => return moment_failure(error),
+    };
+    match serde_json::to_value(&value) {
+        Ok(body) => match checked::<T>(body) {
+            Ok(json) => (status, json).into_response(),
+            Err(error) => error.into_response(),
+        },
+        Err(error) => ApiError::from(anyhow::Error::from(error)).into_response(),
+    }
+}
+
 async fn list(
     State(app): State<App>,
     Extension(claims): Extension<Claims>,
     Path(account): Path<String>,
     Query(query): Query<wechat_core::MomentQuery>,
-) -> ApiResult<Json<Value>> {
-    claims.require(Some(&account), "read")?;
+) -> Response {
+    if let Err(error) = claims.require(Some(&account), "read") {
+        return error.into_response();
+    }
     let core = app.core.clone();
-    let page = work(move || core.list_moments(&account, query)).await?;
-    checked::<wechat_core::MomentPage>(serde_json::to_value(page).map_err(anyhow::Error::from)?)
+    json_reply(
+        StatusCode::OK,
+        moment_work(move || core.list_moments(&account, query)).await,
+    )
 }
 
 async fn get_moment(
     State(app): State<App>,
     Extension(claims): Extension<Claims>,
     Path((account, id)): Path<(String, String)>,
-) -> ApiResult<Json<Value>> {
-    claims.require(Some(&account), "read")?;
+) -> Response {
+    if let Err(error) = claims.require(Some(&account), "read") {
+        return error.into_response();
+    }
     let core = app.core.clone();
-    let moment = work(move || core.get_moment(&account, &id)).await?;
-    checked::<wechat_core::Moment>(serde_json::to_value(moment).map_err(anyhow::Error::from)?)
+    json_reply(
+        StatusCode::OK,
+        moment_work(move || core.get_moment(&account, &id)).await,
+    )
+}
+
+fn owned_key(headers: &HeaderMap) -> std::result::Result<String, Box<Response>> {
+    idempotency_key(headers)
+        .map(str::to_owned)
+        .map_err(|error| Box::new(error.into_response()))
+}
+
+fn allow(claims: &Claims, account: &str, scope: &str) -> std::result::Result<(), Box<Response>> {
+    claims
+        .require(Some(account), scope)
+        .map_err(|error| Box::new(error.into_response()))
 }
 
 async fn post_moment(
@@ -60,15 +132,19 @@ async fn post_moment(
     Path(account): Path<String>,
     headers: HeaderMap,
     Json(input): Json<wechat_core::PostMomentRequest>,
-) -> ApiResult<(StatusCode, Json<Value>)> {
-    claims.require(Some(&account), "send")?;
-    let key = idempotency_key(&headers)?.to_owned();
+) -> Response {
+    if let Err(error) = allow(&claims, &account, "send") {
+        return *error;
+    }
+    let key = match owned_key(&headers) {
+        Ok(key) => key,
+        Err(error) => return *error,
+    };
     let core = app.core.clone();
-    let moment = work(move || core.post_moment(&account, &key, input)).await?;
-    Ok((
+    json_reply(
         StatusCode::CREATED,
-        checked::<wechat_core::Moment>(serde_json::to_value(moment).map_err(anyhow::Error::from)?)?,
-    ))
+        moment_work(move || core.post_moment(&account, &key, input)).await,
+    )
 }
 
 async fn like(
@@ -76,12 +152,19 @@ async fn like(
     Extension(claims): Extension<Claims>,
     Path((account, id)): Path<(String, String)>,
     headers: HeaderMap,
-) -> ApiResult<Json<Value>> {
-    claims.require(Some(&account), "send")?;
-    let key = idempotency_key(&headers)?.to_owned();
+) -> Response {
+    if let Err(error) = allow(&claims, &account, "send") {
+        return *error;
+    }
+    let key = match owned_key(&headers) {
+        Ok(key) => key,
+        Err(error) => return *error,
+    };
     let core = app.core.clone();
-    let moment = work(move || core.like_moment(&account, &key, &id)).await?;
-    checked::<wechat_core::Moment>(serde_json::to_value(moment).map_err(anyhow::Error::from)?)
+    json_reply(
+        StatusCode::OK,
+        moment_work(move || core.like_moment(&account, &key, &id)).await,
+    )
 }
 
 async fn unlike(
@@ -89,12 +172,19 @@ async fn unlike(
     Extension(claims): Extension<Claims>,
     Path((account, id)): Path<(String, String)>,
     headers: HeaderMap,
-) -> ApiResult<Json<Value>> {
-    claims.require(Some(&account), "send")?;
-    let key = idempotency_key(&headers)?.to_owned();
+) -> Response {
+    if let Err(error) = allow(&claims, &account, "send") {
+        return *error;
+    }
+    let key = match owned_key(&headers) {
+        Ok(key) => key,
+        Err(error) => return *error,
+    };
     let core = app.core.clone();
-    let moment = work(move || core.unlike_moment(&account, &key, &id)).await?;
-    checked::<wechat_core::Moment>(serde_json::to_value(moment).map_err(anyhow::Error::from)?)
+    json_reply(
+        StatusCode::OK,
+        moment_work(move || core.unlike_moment(&account, &key, &id)).await,
+    )
 }
 
 async fn comment(
@@ -103,15 +193,19 @@ async fn comment(
     Path((account, id)): Path<(String, String)>,
     headers: HeaderMap,
     Json(input): Json<wechat_core::MomentCommentRequest>,
-) -> ApiResult<(StatusCode, Json<Value>)> {
-    claims.require(Some(&account), "send")?;
-    let key = idempotency_key(&headers)?.to_owned();
+) -> Response {
+    if let Err(error) = allow(&claims, &account, "send") {
+        return *error;
+    }
+    let key = match owned_key(&headers) {
+        Ok(key) => key,
+        Err(error) => return *error,
+    };
     let core = app.core.clone();
-    let moment = work(move || core.comment_moment(&account, &key, &id, input)).await?;
-    Ok((
+    json_reply(
         StatusCode::CREATED,
-        checked::<wechat_core::Moment>(serde_json::to_value(moment).map_err(anyhow::Error::from)?)?,
-    ))
+        moment_work(move || core.comment_moment(&account, &key, &id, input)).await,
+    )
 }
 
 async fn by_key(
@@ -119,9 +213,13 @@ async fn by_key(
     Extension(claims): Extension<Claims>,
     Path(account): Path<String>,
     Query(query): Query<MomentKeyQuery>,
-) -> ApiResult<Json<Value>> {
-    claims.require(Some(&account), "send")?;
+) -> Response {
+    if let Err(error) = allow(&claims, &account, "send") {
+        return *error;
+    }
     let core = app.core.clone();
-    let moment = work(move || core.moment_by_key(&account, &query.key)).await?;
-    checked::<wechat_core::Moment>(serde_json::to_value(moment).map_err(anyhow::Error::from)?)
+    json_reply(
+        StatusCode::OK,
+        moment_work(move || core.moment_by_key(&account, &query.key)).await,
+    )
 }

@@ -262,6 +262,7 @@ codes! {
     MOMENT_NEEDS_REVIEW = "moment_needs_review",
     MOMENT_NOT_FOUND = "moment_not_found",
     MOMENTS_PROTOCOL_UNAVAILABLE = "moments_protocol_unavailable",
+    MOMENTS_REJECTED = "moments_rejected",
     NO_CONTACT_CHANGE = "no_contact_change",
     NORMAL_VIDEO_FORMAT = "normal_video_format",
     NORMAL_VIDEO_SIZE_LIMIT = "normal_video_size_limit",

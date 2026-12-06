@@ -603,6 +603,7 @@ pub(super) const RECORDED: &[(ErrorCode, u16, &str)] = &[
         501,
         "moments_protocol_unavailable",
     ),
+    (codes::MOMENTS_REJECTED, 502, "moments_rejected"),
     (codes::NO_CONTACT_CHANGE, 400, "no_contact_change"),
     (codes::NORMAL_VIDEO_FORMAT, 500, "operation_failed"),
     (codes::NORMAL_VIDEO_SIZE_LIMIT, 500, "operation_failed"),
