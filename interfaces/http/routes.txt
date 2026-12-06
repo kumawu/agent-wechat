@@ -90,6 +90,11 @@ request MomentQuery | object, rejects unknown fields | Which posts to list.
 request MomentQuery.cursor | string, nullable, default null | Continue after this post id, from the previous page's `nextCursor`.
 request MomentQuery.limit | integer, nullable, min 0, format uint32, default null | How many posts to return, from 1 to 50. Defaults to 20.
 request MomentQuery.username | string, nullable, default null | List this person's posts. Omit for the timeline of posts this account can see.
+request MomentsShapeRequest | object, rejects unknown fields | What to read. Names and post text are not part of the result.
+request MomentsShapeRequest.cursor | string, nullable, default null | Page cursor for a timeline or a user page. Zero when omitted.
+request MomentsShapeRequest.id | string, nullable, default null | Post id for a detail read.
+request MomentsShapeRequest.kind | string, required, values timeline|user|detail | `timeline`, `user` or `detail`.
+request MomentsShapeRequest.username | string, nullable, default null | Person for a user page. Not copied into the result.
 request MoveCustomStickerRequest | object, rejects unknown fields | Move one Saved sticker using a collection revision precondition.
 request MoveCustomStickerRequest.position | object, required, rejects unknown fields | Requested relative placement.
 request MoveCustomStickerRequest.position.afterId | string, nullable | Place immediately after this identity; null places the item first.
@@ -570,6 +575,22 @@ response MomentsProbeReport.error | string, nullable | A short error code. Omitt
 response MomentsProbeReport.hasNextPage | boolean, required, nullable | Whether the page included a post id, so an older page could be requested.
 response MomentsProbeReport.objectCount | integer, required, nullable, min 0, format uint32 | Posts in the page. Null when the reply could not be read.
 response MomentsProbeReport.serviceCode | integer, required, nullable, format int32 | Service return code when the server answered. Null when the read never got that far.
+response MomentsShapeReport | object | Structure of one Moments reply. No post text, account name or media address.
+response MomentsShapeReport.cgi | string, required | Short CGI name.
+response MomentsShapeReport.cgiId | integer, required, min 0, max 65535, format uint16 | CGI number.
+response MomentsShapeReport.elapsedMs | integer, required, min 0, format uint64 | Milliseconds until this result.
+response MomentsShapeReport.envelopeRet | integer, nullable, format int32 | Outer envelope return code when that layer rejected the call.
+response MomentsShapeReport.errMsg | string, nullable | Server error text, when it was kept.
+response MomentsShapeReport.failure | string, nullable | `server`, `decode` or `transport` when the read did not yield a normal body.
+response MomentsShapeReport.fields | array of object, required | Top-level fields and their nested lengths.
+response MomentsShapeReport.fields[] | object | One field. Byte fields contribute a length and nested fields, never their bytes.
+response MomentsShapeReport.fields[].fields | array of any | Nested fields when the bytes are themselves a message.
+response MomentsShapeReport.fields[].len | integer, nullable, min 0, format uint32 | Byte length of a length-delimited field.
+response MomentsShapeReport.fields[].number | integer, required, min 0, format uint32 | Field number.
+response MomentsShapeReport.fields[].varint | string, nullable | Decimal value of a varint.
+response MomentsShapeReport.fields[].wire | string, required | `varint`, `bytes`, `fixed32` or `fixed64`.
+response MomentsShapeReport.httpStatus | integer, nullable, min 0, max 65535, format uint16 | HTTP status when the short link did not return 200.
+response MomentsShapeReport.ret | integer, nullable, format int32 | `BaseResponse` return code when the body had one.
 response NativeAccountRemoval | object | Result of removing an account.
 response NativeAccountRemoval.accountId | string, required | ID of the account that was removed.
 response NativeAccountRemoval.filesRetained | boolean, required | True when the account's local files were kept. They are always kept.
@@ -1985,6 +2006,7 @@ route POST /v1/accounts/{a}/contact-sync | scope read, response untyped, status 
 route POST /v1/accounts/{a}/contacts/lookup | scope read, request ContactLookupRequest, response untyped | Look up one or two contacts by ID live on WeChat, without saving the result.
 route POST /v1/accounts/{a}/contacts/{id}/refresh | scope read, response untyped, status 202, sdk response NativeOperation | Ask WeChat for the latest contact details and privacy. Poll the returned operation.
 route POST /v1/accounts/{a}/custom-stickers | scope send, idempotency key required, request AddCustomStickerRequest, response MediaJob, status 202, sdk request AddCustomStickerRequest, sdk response MediaJob | Save a prepared or received sticker asynchronously without sending a message.
+route POST /v1/accounts/{a}/dev/moments-shape | scope admin, request MomentsShapeRequest, response MomentsShapeReport | Describe one Moments reply by field number and length. Off unless the probe is enabled.
 route POST /v1/accounts/{a}/dev/moments-timeline-probe | scope admin, response MomentsProbeReport | Read the Moments timeline once. Off unless the daemon was started with the probe enabled.
 route POST /v1/accounts/{a}/disconnect | scope login, response untyped | Close the connection to WeChat but keep the saved login trust.
 route POST /v1/accounts/{a}/downloads | scope varies, request MessageDownloadRequest, response MessageDownload, status 202, sdk request MessageDownloadRequest, sdk response MessageDownload | Create an ephemeral download bundle for selected messages and retrieve any missing attachments. Scope: Needs read; selecting messages with media attachments also needs media.

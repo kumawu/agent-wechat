@@ -41,7 +41,11 @@ curl -H "Authorization: Bearer $TOKEN" \
 
 A private post is marked `private`. Other posts this account can see are marked `friends`; a narrower audience is not distinguished. Asking for a post the service does not return yields `moment_not_found`. `nextCursor` is the oldest id on the page. Pass it as `cursor` to read older posts. An empty page is the end.
 
-An image on a post read from the service has `url`, and `thumbUrl` when a preview address was included. `byteLength` is 0 and `sha256` is empty because the bytes are not downloaded. The simulator still returns the size and hash of an image it stored, and omits `url`.
+An image on a post read from the service has `url`, and `thumbUrl` when a preview address was included. `byteLength` is 0 and `sha256` is empty on purpose: the read returns the address and does not download the bytes. The simulator still returns the size and hash of an image it stored, and omits `url`.
+
+A non-zero service code, a reply this build cannot read, or a transport failure comes back as `moments_rejected`, `moments_decode_failed` or `moments_transport_failed`. The error names the CGI, whether the service, the decoder or the transport stopped the call, `BaseResponse` `ret` when the body had one, the outer envelope code, the HTTP status when it was not 200, and a short server message when that message is safe to show.
+
+`wx dev moments-shape` prints the field numbers and lengths of one read, including a later page (`--cursor`) or one post (`--post`). It does not print text, names or addresses. The daemon must be started with `--moments-probe` or `AGENT_WECHAT_MOMENTS_PROBE=1`. The command is hidden and does nothing unless that switch is on.
 
 ## Publish a post
 

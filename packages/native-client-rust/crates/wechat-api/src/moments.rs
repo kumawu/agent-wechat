@@ -54,16 +54,49 @@ async fn moment_work<T: Send + 'static>(
 }
 
 fn moment_failure(error: anyhow::Error) -> Response {
+    if let Some(failure) = wechat_protocol::moments::MomentsFailure::find(&error) {
+        return moments_error(failure).into_response();
+    }
     let service_code = wechat_protocol::moments::MomentsRejected::find(&error)
         .map(|rejected| rejected.code)
         .or_else(|| wechat_protocol::ServiceRejected::find(&error).map(|rejected| rejected.code));
     if let Some(service_code) = service_code {
         let body = json!({
-            "error": {"code": codes::MOMENTS_REJECTED.as_str(), "serviceCode": service_code}
+            "error": {
+                "code": codes::MOMENTS_REJECTED.as_str(),
+                "failure": "server",
+                "serviceCode": service_code,
+                "ret": service_code,
+            }
         });
         return (StatusCode::BAD_GATEWAY, Json(body)).into_response();
     }
     ApiError::from(error).into_response()
+}
+
+fn moments_error(failure: &wechat_protocol::moments::MomentsFailure) -> (StatusCode, Json<Value>) {
+    let mut error = json!({
+        "code": failure.code(),
+        "cgi": failure.cgi,
+        "cgiId": failure.cgi_id,
+        "failure": failure.failure(),
+    });
+    if let Some(ret) = failure.ret {
+        error["ret"] = json!(ret);
+        error["serviceCode"] = json!(ret);
+    } else if let Some(ret) = failure.envelope_ret {
+        error["serviceCode"] = json!(ret);
+    }
+    if let Some(ret) = failure.envelope_ret {
+        error["envelopeRet"] = json!(ret);
+    }
+    if let Some(status) = failure.http_status {
+        error["httpStatus"] = json!(status);
+    }
+    if let Some(message) = &failure.err_msg {
+        error["errMsg"] = json!(message);
+    }
+    (StatusCode::BAD_GATEWAY, Json(json!({ "error": error })))
 }
 
 fn json_reply<T: Serialize + DeserializeOwned>(

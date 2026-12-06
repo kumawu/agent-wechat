@@ -2787,6 +2787,82 @@ text: string,
  * Comment id to reply to, on the same post.
  */
 replyTo?: string, };
+export type MomentsShapeKind = "timeline" | "user" | "detail";
+export type MomentsShapeRequest = {
+/**
+ * `timeline`, `user` or `detail`.
+ */
+kind: MomentsShapeKind,
+/**
+ * Page cursor for a timeline or a user page. Zero when omitted.
+ */
+cursor?: string,
+/**
+ * Person for a user page. Not copied into the result.
+ */
+username?: string,
+/**
+ * Post id for a detail read.
+ */
+id?: string, };
+export type MomentsFieldShape = {
+/**
+ * Field number.
+ */
+number: number,
+/**
+ * `varint`, `bytes`, `fixed32` or `fixed64`.
+ */
+wire: string,
+/**
+ * Byte length of a length-delimited field.
+ */
+len?: number,
+/**
+ * Decimal value of a varint.
+ */
+varint?: string,
+/**
+ * Nested fields when the bytes are themselves a message.
+ */
+fields: Array<MomentsFieldShape>, };
+export type MomentsShapeReport = {
+/**
+ * Short CGI name.
+ */
+cgi: string,
+/**
+ * CGI number.
+ */
+cgiId: number,
+/**
+ * `server`, `decode` or `transport` when the read did not yield a normal body.
+ */
+failure?: string,
+/**
+ * `BaseResponse` return code when the body had one.
+ */
+ret?: number,
+/**
+ * Outer envelope return code when that layer rejected the call.
+ */
+envelopeRet?: number,
+/**
+ * HTTP status when the short link did not return 200.
+ */
+httpStatus?: number,
+/**
+ * Server error text, when it was kept.
+ */
+errMsg?: string,
+/**
+ * Top-level fields and their nested lengths.
+ */
+fields: Array<MomentsFieldShape>,
+/**
+ * Milliseconds until this result.
+ */
+elapsedMs: number, };
 export type MessageForwardMode = "separate" | "combine";
 export type MessageForwardRequest = {
 /**

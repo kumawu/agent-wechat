@@ -421,6 +421,13 @@ impl AsyncAccountRequest {
         /// Read one Moments post.
         read_moments_object(id: u64) -> crate::sns::SnsPost);
     scoped!(
+        /// Read one Moments reply body without interpreting it.
+        read_moments_reply(
+            kind: crate::sns::MomentsReadKind,
+            username: Option<&str>,
+            id: u64
+        ) -> Vec<u8>);
+    scoped!(
         /// Upload one Moments image.
         upload_moments_image(bytes: &[u8], client_id: &str) -> crate::sns::UploadedImage);
     scoped!(

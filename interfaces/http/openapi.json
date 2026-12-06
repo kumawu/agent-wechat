@@ -4045,6 +4045,49 @@
           }
         ]
       },
+      "MomentsFieldShape": {
+        "description": "One field. Byte fields contribute a length and nested fields, never their bytes.",
+        "properties": {
+          "fields": {
+            "description": "Nested fields when the bytes are themselves a message.",
+            "items": {
+              "$ref": "#/components/schemas/MomentsFieldShape"
+            },
+            "type": "array"
+          },
+          "len": {
+            "description": "Byte length of a length-delimited field.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "number": {
+            "description": "Field number.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "varint": {
+            "description": "Decimal value of a varint.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "wire": {
+            "description": "`varint`, `bytes`, `fixed32` or `fixed64`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "number",
+          "wire"
+        ],
+        "type": "object"
+      },
       "MomentsProbeReport": {
         "description": "What one timeline probe may report. Strings here are error codes, not posts.",
         "properties": {
@@ -4091,6 +4134,140 @@
           "objectCount",
           "hasNextPage",
           "elapsedMs"
+        ],
+        "type": "object"
+      },
+      "MomentsShapeKind": {
+        "description": "Which read the diagnostic performs.",
+        "oneOf": [
+          {
+            "const": "timeline",
+            "description": "The account timeline.",
+            "type": "string"
+          },
+          {
+            "const": "user",
+            "description": "One person's posts. The name is sent and is not returned.",
+            "type": "string"
+          },
+          {
+            "const": "detail",
+            "description": "One post.",
+            "type": "string"
+          }
+        ]
+      },
+      "MomentsShapeReport": {
+        "description": "Structure of one Moments reply. No post text, account name or media address.",
+        "properties": {
+          "cgi": {
+            "description": "Short CGI name.",
+            "type": "string"
+          },
+          "cgiId": {
+            "description": "CGI number.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "elapsedMs": {
+            "description": "Milliseconds until this result.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "envelopeRet": {
+            "description": "Outer envelope return code when that layer rejected the call.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "errMsg": {
+            "description": "Server error text, when it was kept.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "failure": {
+            "description": "`server`, `decode` or `transport` when the read did not yield a normal body.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fields": {
+            "description": "Top-level fields and their nested lengths.",
+            "items": {
+              "$ref": "#/components/schemas/MomentsFieldShape"
+            },
+            "type": "array"
+          },
+          "httpStatus": {
+            "description": "HTTP status when the short link did not return 200.",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "ret": {
+            "description": "`BaseResponse` return code when the body had one.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "cgi",
+          "cgiId",
+          "fields",
+          "elapsedMs"
+        ],
+        "type": "object"
+      },
+      "MomentsShapeRequest": {
+        "additionalProperties": false,
+        "description": "What to read. Names and post text are not part of the result.",
+        "properties": {
+          "cursor": {
+            "default": null,
+            "description": "Page cursor for a timeline or a user page. Zero when omitted.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "default": null,
+            "description": "Post id for a detail read.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MomentsShapeKind",
+            "description": "`timeline`, `user` or `detail`."
+          },
+          "username": {
+            "default": null,
+            "description": "Person for a user page. Not copied into the result.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind"
         ],
         "type": "object"
       },
@@ -10041,6 +10218,61 @@
           {
             "$ref": "#/components/schemas/MediaJob"
           }
+        ]
+      }
+    },
+    "/v1/accounts/{a}/dev/moments-shape": {
+      "post": {
+        "operationId": "momentsShape",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MomentsShapeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MomentsShapeReport"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Describe one Moments reply by field number and length. Off unless the probe is enabled.",
+        "tags": [
+          "dev"
         ]
       }
     },

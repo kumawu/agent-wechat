@@ -89,6 +89,8 @@ payloads! {
     "MomentCommentRequest" => wechat_core::MomentCommentRequest,
     "MomentKeyQuery" => crate::moments::MomentKeyQuery,
     "MomentsProbeReport" => wechat_core::MomentsProbeReport,
+    "MomentsShapeRequest" => wechat_core::MomentsShapeRequest,
+    "MomentsShapeReport" => wechat_core::MomentsShapeReport,
     "MessageForwardRequest" => wechat_core::MessageForwardRequest,
     "MessageDownloadRequest" => wechat_core::MessageDownloadRequest,
     "MessageDownloadPreview" => wechat_core::MessageDownloadPreview,

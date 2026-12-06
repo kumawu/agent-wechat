@@ -221,6 +221,28 @@ pub(crate) fn find<T: std::error::Error + Send + Sync + 'static>(
         .or_else(|| error.chain().find_map(|cause| cause.downcast_ref::<T>()))
 }
 
+/// HTTP status from the short-link transport. The display text stays stable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct ShortlinkHttpStatus {
+    pub status: u16,
+}
+
+impl std::fmt::Display for ShortlinkHttpStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Native shortlink HTTP status {}", self.status)
+    }
+}
+
+impl std::error::Error for ShortlinkHttpStatus {}
+
+pub(crate) fn reject_shortlink_http(status: u16) -> anyhow::Result<()> {
+    if status == 200 {
+        Ok(())
+    } else {
+        Err(ShortlinkHttpStatus { status }.into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

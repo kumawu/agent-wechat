@@ -20,6 +20,17 @@ pub(crate) const USER_PAGE_PATH: &str = "/cgi-bin/micromsg-bin/mmsnsuserpage";
 pub(crate) const DETAIL_CGI: u16 = 210;
 pub(crate) const DETAIL_PATH: &str = "/cgi-bin/micromsg-bin/mmsnsobjectdetail";
 
+/// Which Moments read to send. The reply body is not interpreted here.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MomentsReadKind {
+    /// The account timeline.
+    Timeline,
+    /// One person's posts.
+    UserPage,
+    /// One post.
+    Detail,
+}
+
 /// Posts from one timeline or user-page reply.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SnsPage {
@@ -88,13 +99,45 @@ pub(crate) fn decode_detail(bytes: &[u8]) -> Result<SnsPost> {
     }
 }
 
+/// Return code and server error text from a Moments body, when it has a base response.
+pub fn reply_status(bytes: &[u8]) -> Option<(i32, Option<String>)> {
+    let fields = p::decode(bytes).ok()?;
+    base_status(&fields).ok()
+}
+
 pub(crate) fn accepted(fields: &[p::Field]) -> Result<()> {
-    let code = p::base_code(fields)?;
-    if code == 0 {
+    let (ret, err_msg) = base_status(fields)?;
+    if ret == 0 {
         Ok(())
     } else {
-        Err(crate::moments::MomentsRejected { code }.into())
+        Err(crate::moments::MomentsBusiness { ret, err_msg }.into())
     }
+}
+
+fn base_status(fields: &[p::Field]) -> Result<(i32, Option<String>)> {
+    let base = p::decode(p::data(fields, 1)?)?;
+    let ret = p::scalar(&base, 1)? as u32 as i32;
+    Ok((ret, err_text(&base)))
+}
+
+fn err_text(base: &[p::Field]) -> Option<String> {
+    let bytes = p::optional_data(base, 2).ok().flatten()?;
+    if let Some(text) = text_of(bytes) {
+        return Some(text);
+    }
+    let inner = p::decode(bytes).ok()?;
+    for number in [1, 2] {
+        if let Some(bytes) = p::optional_data(&inner, number).ok().flatten() {
+            if let Some(text) = text_of(bytes) {
+                return Some(text);
+            }
+        }
+    }
+    None
+}
+
+fn text_of(bytes: &[u8]) -> Option<String> {
+    crate::moments::clean_err_msg(std::str::from_utf8(bytes).ok()?)
 }
 
 fn plain_name(username: &str) -> Result<()> {
@@ -112,7 +155,6 @@ fn plain_name(username: &str) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::moments::MomentsRejected;
     use crate::DeviceProfile;
 
     fn state() -> AccountState {
@@ -195,7 +237,22 @@ mod tests {
     #[test]
     fn a_non_zero_code_is_returned_unchanged_and_detail_uses_field_two() {
         let rejected = decode_page(&[0x0a, 0x02, 0x08, 0x02]).unwrap_err();
-        assert_eq!(MomentsRejected::find(&rejected).unwrap().code, 2);
+        let business = rejected
+            .downcast_ref::<crate::moments::MomentsBusiness>()
+            .unwrap();
+        assert_eq!(business.ret, 2);
+        assert!(business.err_msg.is_none());
+        // Hand-built: ret 3 and a nested error string, not produced by a request encoder.
+        let mut inner = vec![0x08, 0x03, 0x12, 0x06, 0x0a, 0x04];
+        inner.extend_from_slice(b"nope");
+        let mut page = vec![0x0a, inner.len() as u8];
+        page.extend(inner);
+        let rejected = decode_page(&page).unwrap_err();
+        let business = rejected
+            .downcast_ref::<crate::moments::MomentsBusiness>()
+            .unwrap();
+        assert_eq!(business.ret, 3);
+        assert_eq!(business.err_msg.as_deref(), Some("nope"));
         let xml = b"<TimelineObject><contentDesc></contentDesc><mediaList><media><id>p</id><type>2</type><url>https://example.invalid/a.jpg</url><thumb>https://example.invalid/a-thumb.jpg</thumb></media></mediaList></TimelineObject>";
         let object = [
             p::uint(1, 11),

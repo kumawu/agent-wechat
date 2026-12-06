@@ -244,7 +244,7 @@ fn remote_url(bytes: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::moments::MomentsRejected;
+    use crate::moments::MomentsBusiness;
     use crate::DeviceProfile;
 
     fn state() -> AccountState {
@@ -298,7 +298,7 @@ mod tests {
         assert_eq!(uploaded.url, "https://example.invalid/up.jpg");
         assert!(uploaded.thumb_url.is_empty());
         let rejected = decode_upload(&[0x0a, 0x02, 0x08, 0x04]).unwrap_err();
-        assert_eq!(MomentsRejected::find(&rejected).unwrap().code, 4);
+        assert_eq!(rejected.downcast_ref::<MomentsBusiness>().unwrap().ret, 4);
         assert!(decode_upload(&[0x0a, 0x02, 0x08, 0x00]).is_err());
     }
 

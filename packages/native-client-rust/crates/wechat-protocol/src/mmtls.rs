@@ -1075,11 +1075,7 @@ pub async fn short_exchange_async(
             max_response_bytes: crate::MAX_MESSAGE_BYTES,
         })
         .await?;
-    ensure!(
-        response.status == 200,
-        "Native shortlink HTTP status {}",
-        response.status
-    );
+    crate::errors::reject_shortlink_http(response.status)?;
     ensure!(
         response.body.len() <= crate::MAX_MESSAGE_BYTES,
         "Shortlink receive budget exceeded"

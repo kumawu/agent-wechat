@@ -3,7 +3,9 @@
 use super::*;
 
 pub(super) fn routes() -> Router<App> {
-    Router::new().api_route("/v1/accounts/{a}/dev/moments-timeline-probe", post(probe))
+    Router::new()
+        .api_route("/v1/accounts/{a}/dev/moments-timeline-probe", post(probe))
+        .api_route("/v1/accounts/{a}/dev/moments-shape", post(shape))
 }
 
 async fn probe(
@@ -18,6 +20,23 @@ async fn probe(
     let core = app.core.clone();
     let report = work(move || core.probe_moments_timeline(&account)).await?;
     checked::<wechat_core::MomentsProbeReport>(
+        serde_json::to_value(report).map_err(anyhow::Error::from)?,
+    )
+}
+
+async fn shape(
+    State(app): State<App>,
+    Extension(claims): Extension<Claims>,
+    Path(account): Path<String>,
+    Json(request): Json<wechat_core::MomentsShapeRequest>,
+) -> ApiResult<Json<Value>> {
+    if !app.moments_probe {
+        return Err(ApiError(StatusCode::NOT_FOUND, "not_found"));
+    }
+    claims.require(Some(&account), "admin")?;
+    let core = app.core.clone();
+    let report = work(move || core.moments_shape(&account, request)).await?;
+    checked::<wechat_core::MomentsShapeReport>(
         serde_json::to_value(report).map_err(anyhow::Error::from)?,
     )
 }

@@ -1677,10 +1677,11 @@ impl Remote {
             } else {
                 3
             };
-            return Err(failure(
+            return Err(outcome::daemon_failure(
                 exit,
                 error_code,
                 &format!("daemon request failed ({code}): {error_code}"),
+                &error,
             ));
         }
         Ok(response)

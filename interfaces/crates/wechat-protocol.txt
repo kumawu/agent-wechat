@@ -85,7 +85,9 @@ enum wechat_protocol::media::LargeFileDownloadError | enum | Strict rejection de
 enum wechat_protocol::media::LargeFileUploadCause | enum | Why a large-file CDN upload stopped.
 enum wechat_protocol::media::MediaQuality | enum | MISSING DOC
 enum wechat_protocol::media_send::SendStatus | enum | MISSING DOC
+enum wechat_protocol::moments::MomentsFailureKind | enum | Where a Moments call failed.
 enum wechat_protocol::protobuf::Value | enum | MISSING DOC
+enum wechat_protocol::sns::MomentsReadKind | enum | Which Moments read to send. The reply body is not interpreted here.
 enum wechat_protocol::sticker_packs::StickerPackFeed | enum | Feed selected by the supported Linux pack-list producer.
 enum wechat_protocol::transport::DestinationPolicy | #[non_exhaustive] enum | Which network addresses a [`NativeHttpTransport`] may connect to.
 enum wechat_protocol::transport::HttpMethod | enum | HTTP request method supported by protocol and media exchanges.
@@ -897,6 +899,13 @@ field wechat_protocol::mmtls::Ticket::lifetime | u32 | MISSING DOC
 field wechat_protocol::mmtls::Ticket::nonce | alloc::vec::Vec<u8> | MISSING DOC
 field wechat_protocol::mmtls::Ticket::opaque | alloc::vec::Vec<u8> | MISSING DOC
 field wechat_protocol::mmtls::Ticket::reserved | u32 | MISSING DOC
+field wechat_protocol::moments::MomentsFailure::cgi | &'static str | Short CGI name, such as `mmsnsuserpage`.
+field wechat_protocol::moments::MomentsFailure::cgi_id | u16 | CGI number sent with the request.
+field wechat_protocol::moments::MomentsFailure::envelope_ret | core::option::Option<i32> | Outer transport envelope return code when that layer rejected the call.
+field wechat_protocol::moments::MomentsFailure::err_msg | core::option::Option<alloc::string::String> | Server error text, when it was short and contained no address or account id.
+field wechat_protocol::moments::MomentsFailure::http_status | core::option::Option<u16> | HTTP status of the short-link request when it was not 200.
+field wechat_protocol::moments::MomentsFailure::kind | wechat_protocol::moments::MomentsFailureKind | Whether the service, the decoder or the transport stopped the call.
+field wechat_protocol::moments::MomentsFailure::ret | core::option::Option<i32> | `BaseResponse` return code when the body had one.
 field wechat_protocol::moments::MomentsRejected::code | i32 | Service return code, unchanged.
 field wechat_protocol::moments_timeline::TimelinePage::has_next_page | bool | A later page can be requested: this page included a post id.
 field wechat_protocol::moments_timeline::TimelinePage::object_count | u32 | Posts the service said were in this page.
@@ -1131,6 +1140,7 @@ fn wechat_protocol::AsyncAccountRequest::operate_on_moment | async fn(&mut self,
 fn wechat_protocol::AsyncAccountRequest::post_moments | async fn(&mut self, xml: &str, private: bool, client_id: &str) -> anyhow::Result<wechat_protocol::sns_object::SnsPost> | Publish one Moments post.
 fn wechat_protocol::AsyncAccountRequest::probe_moments_timeline | async fn(&mut self) -> anyhow::Result<wechat_protocol::moments_timeline::TimelinePage> | Read the first page of this account's Moments timeline. Counts only.
 fn wechat_protocol::AsyncAccountRequest::read_moments_object | async fn(&mut self, id: u64) -> anyhow::Result<wechat_protocol::sns_object::SnsPost> | Read one Moments post.
+fn wechat_protocol::AsyncAccountRequest::read_moments_reply | async fn(&mut self, kind: wechat_protocol::sns::MomentsReadKind, username: core::option::Option<&str>, id: u64) -> anyhow::Result<alloc::vec::Vec<u8>> | Read one Moments reply body without interpreting it.
 fn wechat_protocol::AsyncAccountRequest::read_moments_timeline | async fn(&mut self, max_id: u64) -> anyhow::Result<wechat_protocol::sns::SnsPage> | Read one page of this account's Moments timeline.
 fn wechat_protocol::AsyncAccountRequest::read_moments_user_page | async fn(&mut self, username: &str, max_id: u64) -> anyhow::Result<wechat_protocol::sns::SnsPage> | Read one page of one person's Moments posts.
 fn wechat_protocol::AsyncAccountRequest::recall_message | async fn(&mut self, request: &wechat_protocol::client::revoke::MessageRecall) -> anyhow::Result<wechat_protocol::client::revoke::MessageRecallReply> | Recall one sent message.
@@ -1234,6 +1244,7 @@ fn wechat_protocol::NativeClient::prepare_logout | fn(&self) -> anyhow::Result<w
 fn wechat_protocol::NativeClient::probe_moments_timeline | async fn(&self) -> anyhow::Result<wechat_protocol::moments_timeline::TimelinePage> | Read the first page of this account's Moments timeline.
 fn wechat_protocol::NativeClient::quiesce_and_export | async fn(&self) -> anyhow::Result<wechat_protocol::client::AccountState> | Stop and drain the client, then move its credentials out exactly once. All cloned handles remain stopped and cannot export the transferred state.
 fn wechat_protocol::NativeClient::read_moments_object | async fn(&self, id: u64) -> anyhow::Result<wechat_protocol::sns_object::SnsPost> | Read one Moments post.
+fn wechat_protocol::NativeClient::read_moments_reply | async fn(&self, kind: wechat_protocol::sns::MomentsReadKind, username: core::option::Option<&str>, id: u64) -> anyhow::Result<alloc::vec::Vec<u8>> | Read one Moments reply and return the business body without interpreting it.
 fn wechat_protocol::NativeClient::read_moments_timeline | async fn(&self, max_id: u64) -> anyhow::Result<wechat_protocol::sns::SnsPage> | Read one page of this account's Moments timeline.
 fn wechat_protocol::NativeClient::read_moments_user_page | async fn(&self, username: &str, max_id: u64) -> anyhow::Result<wechat_protocol::sns::SnsPage> | Read one page of `username`'s Moments posts.
 fn wechat_protocol::NativeClient::recall_message | async fn(&self, request: &wechat_protocol::client::revoke::MessageRecall) -> anyhow::Result<wechat_protocol::client::revoke::MessageRecallReply> | MISSING DOC
@@ -1678,6 +1689,10 @@ fn wechat_protocol::mmtls::section | fn(b: &[u8]) -> alloc::vec::Vec<u8> | MISSI
 fn wechat_protocol::mmtls::short_exchange_async | async fn(session: &wechat_protocol::mmtls::ShortSession, host: &str, path: &str, payload: &[u8], timeout: core::time::Duration, http: &dyn wechat_protocol::transport::HttpTransport, clock: &dyn wechat_protocol::transport::Clock) -> anyhow::Result<alloc::vec::Vec<u8>> | Asynchronous MMTLS short-link exchange using a pluggable [`HttpTransport`] and [`Clock`].
 fn wechat_protocol::mmtls::unpack_longlink | fn(input: &[u8]) -> anyhow::Result<wechat_protocol::mmtls::Longlink> | MISSING DOC
 fn wechat_protocol::mmtls::validate_host | fn(name: &str) -> anyhow::Result<()> | MISSING DOC
+fn wechat_protocol::moments::MomentsFailure::capture | fn(cgi: &'static str, cgi_id: u16, error: &anyhow::Error) -> Self | Classify `error` for one CGI. The original text is not copied.
+fn wechat_protocol::moments::MomentsFailure::code | fn(&self) -> &'static str | Public code for this failure.
+fn wechat_protocol::moments::MomentsFailure::failure | fn(&self) -> &'static str | `server`, `decode` or `transport`.
+fn wechat_protocol::moments::MomentsFailure::find | fn(error: &anyhow::Error) -> core::option::Option<&Self> | Find this error anywhere in an error and its causes.
 fn wechat_protocol::moments::MomentsRejected::find | fn(error: &anyhow::Error) -> core::option::Option<Self> | Find this error anywhere in an error and its causes.
 fn wechat_protocol::moments::unavailable | fn() -> anyhow::Error | An error meaning no Moments request was built or handed to a transport.
 fn wechat_protocol::observed_created_group | fn(raw: &[u8]) -> core::option::Option<alloc::string::String> | Recover a valid create identity even when another success field is malformed. This is evidence for review, never permission to repeat the creation.
@@ -1712,6 +1727,7 @@ fn wechat_protocol::silk::encode | #[cfg(feature = \"voice-silk\")] fn(pcm: &[i1
 fn wechat_protocol::silk::is_silk | fn(input: &[u8]) -> bool | Returns true when `input` begins with a WeChat SILK v3 header (either with its leading byte prefix or bare `#!SILK_V3`).
 fn wechat_protocol::silk::validate_framing | fn(input: &[u8]) -> anyhow::Result<u32> | Validate a WeChat-prefixed `#!SILK_V3` stream's header, packet lengths and duration bounds, returning the total duration in milliseconds.
 fn wechat_protocol::silk::wav | fn(pcm: &[i16]) -> anyhow::Result<alloc::vec::Vec<u8>> | Wrap mono 16 kHz signed 16-bit PCM samples in an uncompressed RIFF/WAVE container.
+fn wechat_protocol::sns::reply_status | fn(bytes: &[u8]) -> core::option::Option<(i32, core::option::Option<alloc::string::String>)> | Return code and server error text from a Moments body, when it has a base response.
 fn wechat_protocol::sns::timeline_xml | fn(text: &str, private: bool, images: &[(alloc::string::String, alloc::string::String)]) -> alloc::string::String | Description XML for one new post. `private` is only the author.
 fn wechat_protocol::sticker_packs::decode_sticker_pack_acquisition | fn(raw: &[u8]) -> anyhow::Result<wechat_protocol::media::MediaDescriptor> | Decode the response-bound file-ID, AES key and exact plaintext archive size. The result contains credentials and must not appear in logs or public results.
 fn wechat_protocol::sticker_packs::decode_sticker_pack_captions | fn(raw: &[u8]) -> anyhow::Result<wechat_protocol::sticker_packs::StickerPackCaptions> | Decode captions by MD5/language rather than assuming positional correspondence.
@@ -1932,6 +1948,8 @@ impl core::clone::Clone for wechat_protocol::media_send::SendStatus | impl | -
 impl core::clone::Clone for wechat_protocol::mmtls::Record | impl | -
 impl core::clone::Clone for wechat_protocol::mmtls::ShortSession | impl | -
 impl core::clone::Clone for wechat_protocol::mmtls::Ticket | impl | -
+impl core::clone::Clone for wechat_protocol::moments::MomentsFailure | impl | -
+impl core::clone::Clone for wechat_protocol::moments::MomentsFailureKind | impl | -
 impl core::clone::Clone for wechat_protocol::moments::MomentsRejected | impl | -
 impl core::clone::Clone for wechat_protocol::moments_timeline::TimelinePage | impl | -
 impl core::clone::Clone for wechat_protocol::openim::OpenImContact | impl | -
@@ -1941,6 +1959,7 @@ impl core::clone::Clone for wechat_protocol::protobuf::Field | impl | -
 impl core::clone::Clone for wechat_protocol::protobuf::Value | impl | -
 impl core::clone::Clone for wechat_protocol::push::Notification | impl | -
 impl core::clone::Clone for wechat_protocol::quote_send::QuoteReference | impl | -
+impl core::clone::Clone for wechat_protocol::sns::MomentsReadKind | impl | -
 impl core::clone::Clone for wechat_protocol::sns::SnsComment | impl | -
 impl core::clone::Clone for wechat_protocol::sns::SnsImage | impl | -
 impl core::clone::Clone for wechat_protocol::sns::SnsLike | impl | -
@@ -2056,6 +2075,8 @@ impl core::cmp::Eq for wechat_protocol::media::MediaQuality | impl | -
 impl core::cmp::Eq for wechat_protocol::media::SourceEvidence | impl | -
 impl core::cmp::Eq for wechat_protocol::media::VideoRepresentationMismatch | impl | -
 impl core::cmp::Eq for wechat_protocol::media_send::SendStatus | impl | -
+impl core::cmp::Eq for wechat_protocol::moments::MomentsFailure | impl | -
+impl core::cmp::Eq for wechat_protocol::moments::MomentsFailureKind | impl | -
 impl core::cmp::Eq for wechat_protocol::moments::MomentsRejected | impl | -
 impl core::cmp::Eq for wechat_protocol::moments_timeline::TimelinePage | impl | -
 impl core::cmp::Eq for wechat_protocol::openim::OpenImContact | impl | -
@@ -2065,6 +2086,7 @@ impl core::cmp::Eq for wechat_protocol::protobuf::Field | impl | -
 impl core::cmp::Eq for wechat_protocol::protobuf::Value | impl | -
 impl core::cmp::Eq for wechat_protocol::push::Notification | impl | -
 impl core::cmp::Eq for wechat_protocol::quote_send::QuoteReference | impl | -
+impl core::cmp::Eq for wechat_protocol::sns::MomentsReadKind | impl | -
 impl core::cmp::Eq for wechat_protocol::sns::SnsComment | impl | -
 impl core::cmp::Eq for wechat_protocol::sns::SnsImage | impl | -
 impl core::cmp::Eq for wechat_protocol::sns::SnsLike | impl | -
@@ -2155,6 +2177,8 @@ impl core::cmp::PartialEq for wechat_protocol::media::MediaQuality | impl | -
 impl core::cmp::PartialEq for wechat_protocol::media::SourceEvidence | impl | -
 impl core::cmp::PartialEq for wechat_protocol::media::VideoRepresentationMismatch | impl | -
 impl core::cmp::PartialEq for wechat_protocol::media_send::SendStatus | impl | -
+impl core::cmp::PartialEq for wechat_protocol::moments::MomentsFailure | impl | -
+impl core::cmp::PartialEq for wechat_protocol::moments::MomentsFailureKind | impl | -
 impl core::cmp::PartialEq for wechat_protocol::moments::MomentsRejected | impl | -
 impl core::cmp::PartialEq for wechat_protocol::moments_timeline::TimelinePage | impl | -
 impl core::cmp::PartialEq for wechat_protocol::openim::OpenImContact | impl | -
@@ -2164,6 +2188,7 @@ impl core::cmp::PartialEq for wechat_protocol::protobuf::Field | impl | -
 impl core::cmp::PartialEq for wechat_protocol::protobuf::Value | impl | -
 impl core::cmp::PartialEq for wechat_protocol::push::Notification | impl | -
 impl core::cmp::PartialEq for wechat_protocol::quote_send::QuoteReference | impl | -
+impl core::cmp::PartialEq for wechat_protocol::sns::MomentsReadKind | impl | -
 impl core::cmp::PartialEq for wechat_protocol::sns::SnsComment | impl | -
 impl core::cmp::PartialEq for wechat_protocol::sns::SnsImage | impl | -
 impl core::cmp::PartialEq for wechat_protocol::sns::SnsLike | impl | -
@@ -2219,6 +2244,7 @@ impl core::error::Error for wechat_protocol::media::ChannelsDownloadFailure | im
 impl core::error::Error for wechat_protocol::media::LargeFileDownloadError | impl | -
 impl core::error::Error for wechat_protocol::media::LargeFileUploadFailure | impl | -
 impl core::error::Error for wechat_protocol::media::VideoRepresentationMismatch | impl | -
+impl core::error::Error for wechat_protocol::moments::MomentsFailure | impl | -
 impl core::error::Error for wechat_protocol::moments::MomentsProtocolUnavailable | impl | -
 impl core::error::Error for wechat_protocol::moments::MomentsRejected | impl | -
 impl core::error::Error for wechat_protocol::openim::OpenImServiceError | impl | -
@@ -2324,6 +2350,8 @@ impl core::fmt::Debug for wechat_protocol::media::VideoRepresentationMismatch | 
 impl core::fmt::Debug for wechat_protocol::media::VoiceCdnDescriptor | impl | -
 impl core::fmt::Debug for wechat_protocol::media_send::MediaSendResult | impl | -
 impl core::fmt::Debug for wechat_protocol::media_send::SendStatus | impl | -
+impl core::fmt::Debug for wechat_protocol::moments::MomentsFailure | impl | -
+impl core::fmt::Debug for wechat_protocol::moments::MomentsFailureKind | impl | -
 impl core::fmt::Debug for wechat_protocol::moments::MomentsProtocolUnavailable | impl | -
 impl core::fmt::Debug for wechat_protocol::moments::MomentsRejected | impl | -
 impl core::fmt::Debug for wechat_protocol::moments_timeline::TimelinePage | impl | -
@@ -2332,6 +2360,7 @@ impl core::fmt::Debug for wechat_protocol::openim::OpenImServiceError | impl | -
 impl core::fmt::Debug for wechat_protocol::pat::SendPatResponse | impl | -
 impl core::fmt::Debug for wechat_protocol::push::Notification | impl | -
 impl core::fmt::Debug for wechat_protocol::quote_send::QuoteReference | impl | -
+impl core::fmt::Debug for wechat_protocol::sns::MomentsReadKind | impl | -
 impl core::fmt::Debug for wechat_protocol::sns::SnsComment | impl | -
 impl core::fmt::Debug for wechat_protocol::sns::SnsImage | impl | -
 impl core::fmt::Debug for wechat_protocol::sns::SnsLike | impl | -
@@ -2369,6 +2398,7 @@ impl core::fmt::Display for wechat_protocol::media::ChannelsDownloadFailure | im
 impl core::fmt::Display for wechat_protocol::media::LargeFileDownloadError | impl | -
 impl core::fmt::Display for wechat_protocol::media::LargeFileUploadFailure | impl | -
 impl core::fmt::Display for wechat_protocol::media::VideoRepresentationMismatch | impl | -
+impl core::fmt::Display for wechat_protocol::moments::MomentsFailure | impl | -
 impl core::fmt::Display for wechat_protocol::moments::MomentsProtocolUnavailable | impl | -
 impl core::fmt::Display for wechat_protocol::moments::MomentsRejected | impl | -
 impl core::fmt::Display for wechat_protocol::openim::OpenImServiceError | impl | -
@@ -2418,9 +2448,11 @@ impl core::marker::Copy for wechat_protocol::media::LargeFileUploadFailure | imp
 impl core::marker::Copy for wechat_protocol::media::MediaQuality | impl | -
 impl core::marker::Copy for wechat_protocol::media::SourceEvidence | impl | -
 impl core::marker::Copy for wechat_protocol::media::VideoRepresentationMismatch | impl | -
+impl core::marker::Copy for wechat_protocol::moments::MomentsFailureKind | impl | -
 impl core::marker::Copy for wechat_protocol::moments::MomentsRejected | impl | -
 impl core::marker::Copy for wechat_protocol::openim::OpenImServiceError | impl | -
 impl core::marker::Copy for wechat_protocol::push::Notification | impl | -
+impl core::marker::Copy for wechat_protocol::sns::MomentsReadKind | impl | -
 impl core::marker::Copy for wechat_protocol::sticker_packs::StickerPackFeed | impl | -
 impl core::marker::Copy for wechat_protocol::transport::DestinationPolicy | impl | -
 impl core::marker::Copy for wechat_protocol::transport::HttpMethod | impl | -
@@ -2502,6 +2534,8 @@ impl core::marker::StructuralPartialEq for wechat_protocol::media::MediaQuality 
 impl core::marker::StructuralPartialEq for wechat_protocol::media::SourceEvidence | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::media::VideoRepresentationMismatch | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::media_send::SendStatus | impl | -
+impl core::marker::StructuralPartialEq for wechat_protocol::moments::MomentsFailure | impl | -
+impl core::marker::StructuralPartialEq for wechat_protocol::moments::MomentsFailureKind | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::moments::MomentsRejected | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::moments_timeline::TimelinePage | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::openim::OpenImContact | impl | -
@@ -2511,6 +2545,7 @@ impl core::marker::StructuralPartialEq for wechat_protocol::protobuf::Field | im
 impl core::marker::StructuralPartialEq for wechat_protocol::protobuf::Value | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::push::Notification | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::quote_send::QuoteReference | impl | -
+impl core::marker::StructuralPartialEq for wechat_protocol::sns::MomentsReadKind | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::sns::SnsComment | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::sns::SnsImage | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::sns::SnsLike | impl | -
@@ -2945,6 +2980,7 @@ struct wechat_protocol::mmtls::Longlink | struct { public fields } | MISSING DOC
 struct wechat_protocol::mmtls::Record | struct { public fields } | MISSING DOC
 struct wechat_protocol::mmtls::ShortSession | struct { public fields } | MISSING DOC
 struct wechat_protocol::mmtls::Ticket | struct { public fields } | MISSING DOC
+struct wechat_protocol::moments::MomentsFailure | struct { public fields } | A Moments call that did not return a usable reply.
 struct wechat_protocol::moments::MomentsProtocolUnavailable | struct unit | The SNS codec is not in this crate, so the operation was not submitted.
 struct wechat_protocol::moments::MomentsRejected | struct { public fields } | A Moments reply whose service code was not zero. The code is the service's.
 struct wechat_protocol::moments_timeline::TimelinePage | struct { public fields } | Counts from one timeline reply. No post body, name or media.
@@ -3158,10 +3194,16 @@ variant wechat_protocol::media::MediaQuality::Video | - | MISSING DOC
 variant wechat_protocol::media_send::SendStatus::NeedsReview | - | MISSING DOC
 variant wechat_protocol::media_send::SendStatus::Rejected | - | MISSING DOC
 variant wechat_protocol::media_send::SendStatus::ServerAccepted | - | MISSING DOC
+variant wechat_protocol::moments::MomentsFailureKind::Decode | - | The reply arrived but this build could not read it.
+variant wechat_protocol::moments::MomentsFailureKind::Server | - | The service returned a non-zero code.
+variant wechat_protocol::moments::MomentsFailureKind::Transport | - | The transport did not return a reply body.
 variant wechat_protocol::protobuf::Value::Bytes | (alloc::vec::Vec<u8>) | MISSING DOC
 variant wechat_protocol::protobuf::Value::Fixed32 | ([u8; 4]) | MISSING DOC
 variant wechat_protocol::protobuf::Value::Fixed64 | ([u8; 8]) | MISSING DOC
 variant wechat_protocol::protobuf::Value::Varint | (u64) | MISSING DOC
+variant wechat_protocol::sns::MomentsReadKind::Detail | - | One post.
+variant wechat_protocol::sns::MomentsReadKind::Timeline | - | The account timeline.
+variant wechat_protocol::sns::MomentsReadKind::UserPage | - | One person's posts.
 variant wechat_protocol::sticker_packs::StickerPackFeed::Added | - | Complete account membership, including packs absent from the public feed.
 variant wechat_protocol::sticker_packs::StickerPackFeed::Catalog | - | Available public feed; reaching its end does not imply a global inventory.
 variant wechat_protocol::transport::DestinationPolicy::PublicOnly | - | Require every address a host resolves to, and any IP address written in the URL, to be a public unicast address, and connect only to those checked addresses. A refused destination fails with [`TransportError::DestinationNotAllowed`] before any connection is made. Use this for media URLs carried in messages: avatars, stickers, link thumbnails, Enterprise WeChat media and Channels videos.

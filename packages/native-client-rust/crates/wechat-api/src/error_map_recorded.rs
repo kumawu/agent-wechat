@@ -598,6 +598,7 @@ pub(super) const RECORDED: &[(ErrorCode, u16, &str)] = &[
     ),
     (codes::MOMENT_NEEDS_REVIEW, 409, "moment_needs_review"),
     (codes::MOMENT_NOT_FOUND, 404, "moment_not_found"),
+    (codes::MOMENTS_DECODE_FAILED, 502, "moments_decode_failed"),
     (
         codes::MOMENTS_PROTOCOL_UNAVAILABLE,
         501,
@@ -605,6 +606,11 @@ pub(super) const RECORDED: &[(ErrorCode, u16, &str)] = &[
     ),
     (codes::MOMENTS_RATE_LIMITED, 429, "moments_rate_limited"),
     (codes::MOMENTS_REJECTED, 502, "moments_rejected"),
+    (
+        codes::MOMENTS_TRANSPORT_FAILED,
+        502,
+        "moments_transport_failed",
+    ),
     (codes::MOMENTS_UPLOAD_FAILED, 502, "moments_upload_failed"),
     (
         codes::MOMENTS_VISIBILITY_UNSUPPORTED,
