@@ -230,9 +230,10 @@ pub fn post_client_id(text: &str, private: bool, image_ids: &[&str]) -> String {
 
 /// Field numbers and lengths of one post body. Byte contents are not included.
 ///
-/// Field 1 uses a stand-in device, so its length is not the signed-in account's.
-/// Its subfields are the same six the timeline request sends, and the bytes match
-/// that request. The client id length is the live length. Post text is omitted.
+/// Field 1 uses a stand-in device id, so its length is not the signed-in account's.
+/// Its version and device type are the Linux values this build logs in with, and
+/// its subfields are the same six the timeline request sends. The client id length
+/// is the live length. Post text is omitted.
 pub fn preview_post(text: &str, private: bool) -> Result<serde_json::Value> {
     let state = preview_state();
     let xml = timeline_xml(text, private, &[]);
@@ -248,6 +249,9 @@ pub fn preview_post(text: &str, private: bool) -> Result<serde_json::Value> {
     }
     Ok(serde_json::json!({
         "baseRequestMatchesTimeline": same_base,
+        "deviceType": state.device.device_type,
+        "clientVersion": state.device.client_version,
+        "clientVersionHex": format!("0x{:08x}", state.device.client_version as u32),
         "clientIdLength": client_id.len(),
         "clientIdCharset": "lowercase-hex",
         "fields": out,
@@ -259,7 +263,7 @@ fn preview_state() -> AccountState {
         schema: 1,
         device: crate::DeviceProfile {
             device_id: vec![1; 16],
-            device_type: "preview".into(),
+            device_type: "UnifiedPCLinux x86_64".into(),
             client_version: -227271398,
         },
         uin: 1,
@@ -333,12 +337,25 @@ fn preview_field(number: u32, value: &p::Value, top: bool) -> serde_json::Value 
 
 fn base_subfield(number: u32, value: &p::Value) -> serde_json::Value {
     match value {
-        p::Value::Varint(value) if number == 6 => serde_json::json!({
+        p::Value::Varint(value) if number == 4 || number == 6 => serde_json::json!({
             "number": number,
             "wire": "varint",
             "varint": value.to_string(),
         }),
         p::Value::Varint(_) => serde_json::json!({"number": number, "wire": "varint"}),
+        p::Value::Bytes(bytes) if number == 5 => {
+            let mut item = serde_json::json!({
+                "number": number,
+                "wire": "bytes",
+                "len": bytes.len(),
+            });
+            if let Ok(text) = std::str::from_utf8(bytes) {
+                if !text.is_empty() && text.chars().all(|c| !c.is_control()) {
+                    item["text"] = serde_json::Value::String(text.to_owned());
+                }
+            }
+            item
+        }
         p::Value::Bytes(bytes) => {
             serde_json::json!({"number": number, "wire": "bytes", "len": bytes.len()})
         }
@@ -503,6 +520,9 @@ mod tests {
         assert!(rendered.contains("appInfo"));
         assert!(rendered.contains("contentStyle"));
         assert_eq!(preview["baseRequestMatchesTimeline"], true);
+        assert_eq!(preview["deviceType"], "UnifiedPCLinux x86_64");
+        assert_eq!(preview["clientVersion"], -227271398);
+        assert_eq!(preview["clientVersionHex"], "0xf2741d1a");
         assert_eq!(preview["clientIdLength"], 32);
         assert_eq!(preview["clientIdCharset"], "lowercase-hex");
         let first = &preview["fields"][0];
@@ -515,6 +535,9 @@ mod tests {
             .map(|field| field["number"].as_u64().unwrap())
             .collect();
         assert_eq!(base_numbers, vec![1, 2, 3, 4, 5, 6]);
+        // Protobuf int32 sign-extends. The low 32 bits are 0xf2741d1a.
+        assert_eq!(first["fields"][3]["varint"], "18446744073482280218");
+        assert_eq!(first["fields"][4]["text"], "UnifiedPCLinux x86_64");
         assert_eq!(first["fields"][5]["varint"], "0");
         assert!(first["fields"][1].get("varint").is_none());
         let client = preview["fields"]
