@@ -3787,6 +3787,7 @@ dependencies = [
  "wechat-media",
  "wechat-platform",
  "wechat-profile",
+ "wechat-protocol",
  "wechat-store",
  "windows-sys 0.61.2",
 ]

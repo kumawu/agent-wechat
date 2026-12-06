@@ -107,6 +107,17 @@ pub(crate) fn local_command(cli: &Cli, output: Output) -> Result<bool> {
             "--token-stdin is supported by serve and HTTP client commands",
         ));
     }
+    if let Command::Dev {
+        command:
+            dev_cli::DevCommand::PostPreview {
+                ref text,
+                ref visibility,
+            },
+    } = cli.command
+    {
+        output.print(&dev_cli::preview_post(text, visibility)?)?;
+        return Ok(true);
+    }
     if let Command::Feedback { open } = cli.command {
         feedback::run(open, cli.json)?;
         return Ok(true);

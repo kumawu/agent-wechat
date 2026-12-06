@@ -78,6 +78,8 @@ pub(crate) fn post_request(
     ensure!(xml.len() <= 128 * 1024, "invalid_moment_request");
     // With-user count is 3, the list is 4, privacy is 5, and the client id is 7.
     // A string in the privacy field is rejected before the business body.
+    // Counts are explicit zeros. Group id lists are omitted: public field numbers
+    // for those lists disagree, and an empty repeated field is not sent.
     p::message(&[
         p::bytes(1, &wire::base_request(&state.device, state.uin, 0)?),
         p::bytes(2, &p::buffer(xml.as_bytes())),
@@ -85,6 +87,9 @@ pub(crate) fn post_request(
         p::uint(5, u64::from(private)),
         p::uint(6, 0),
         p::bytes(7, client_id.as_bytes()),
+        p::uint(8, 0),
+        p::uint(9, 0),
+        p::uint(11, 0),
     ])
 }
 
@@ -159,27 +164,168 @@ pub(crate) fn decode_ack(bytes: &[u8]) -> Result<()> {
 }
 
 /// Description XML for one new post. `private` is only the author.
+///
+/// A text post follows the element order read from a real timeline object.
+/// `id` is 0 and `username` is empty; the service fills both.
 pub fn timeline_xml(text: &str, private: bool, images: &[(String, String)]) -> String {
     let mut xml = format!(
-        "<TimelineObject><id>0</id><contentDesc>{}</contentDesc><private>{}</private>",
+        "<TimelineObject><id>0</id><username></username><createTime>0</createTime>\
+<contentDesc>{}</contentDesc><contentDescShowType>0</contentDescShowType>\
+<contentDescScene>0</contentDescScene><private>{}</private>\
+<sightFolded>0</sightFolded><showFlag>0</showFlag>",
         escape(text),
         u8::from(private)
     );
-    if !images.is_empty() {
-        xml.push_str("<ContentObject><contentStyle>1</contentStyle><mediaList>");
+    xml.push_str(
+        "<appInfo><version></version><appName></appName><installUrl></installUrl>\
+<fromUrl></fromUrl><isForceUpdate>0</isForceUpdate><isHidden>0</isHidden></appInfo>",
+    );
+    xml.push_str("<sourceUserName></sourceUserName><sourceNickName></sourceNickName>");
+    xml.push_str(
+        "<publicPhotoAccountUserName></publicPhotoAccountUserName>\
+<publicPhotoAccountNickName></publicPhotoAccountNickName>\
+<publicBrandContactType>0</publicBrandContactType><snsCoverOffset>0</snsCoverOffset>\
+<publicFinderUserName></publicFinderUserName><statisticsData></statisticsData>\
+<statExtStr></statExtStr>",
+    );
+    if images.is_empty() {
+        xml.push_str(
+            "<ContentObject><contentStyle>2</contentStyle><title></title>\
+<description></description><mediaList></mediaList><contentUrl></contentUrl></ContentObject>",
+        );
+    } else {
+        xml.push_str("<ContentObject><contentStyle>1</contentStyle><title></title><description></description><mediaList>");
         for (url, thumb) in images {
-            xml.push_str("<media><id>0</id><type>2</type><url>");
+            xml.push_str(
+                "<media><id>0</id><type>2</type><userData></userData><subType>0</subType><url>",
+            );
             xml.push_str(&escape(url));
             xml.push_str("</url><thumb>");
             xml.push_str(&escape(thumb));
             xml.push_str("</thumb></media>");
         }
-        xml.push_str("</mediaList></ContentObject>");
-    } else {
-        xml.push_str("<ContentObject><contentStyle>2</contentStyle></ContentObject>");
+        xml.push_str("</mediaList><contentUrl></contentUrl></ContentObject>");
     }
     xml.push_str("</TimelineObject>");
     xml
+}
+
+/// Field numbers and lengths of one post body. Byte contents are not included.
+///
+/// Field 1 is only a length: it is built from a stand-in device, not an account.
+/// The description's element names are listed; the post text is not.
+pub fn preview_post(text: &str, private: bool) -> Result<serde_json::Value> {
+    let xml = timeline_xml(text, private, &[]);
+    let body = post_request(&preview_state(), &xml, private, "previewclient")?;
+    let fields = p::decode(&body)?;
+    let mut out = Vec::new();
+    for field in fields {
+        out.push(preview_field(field.number, &field.value, true));
+    }
+    Ok(serde_json::json!({ "fields": out }))
+}
+
+fn preview_state() -> AccountState {
+    AccountState {
+        schema: 1,
+        device: crate::DeviceProfile {
+            device_id: vec![1; 16],
+            device_type: "preview".into(),
+            client_version: -227271398,
+        },
+        uin: 1,
+        own_username: "preview".into(),
+        cookie: vec![],
+        session_key: vec![2; 16],
+        request_key: vec![3; 24],
+        response_key: vec![4; 24],
+        auto_auth_key: vec![],
+        key_info: vec![],
+        database_password: vec![],
+        auth_snapshot: Default::default(),
+        long_host: "long.weixin.qq.com".into(),
+        short_host: "short.weixin.qq.com".into(),
+    }
+}
+
+fn preview_field(number: u32, value: &p::Value, top: bool) -> serde_json::Value {
+    match value {
+        p::Value::Varint(value) => serde_json::json!({
+            "number": number,
+            "wire": "varint",
+            "varint": value.to_string(),
+        }),
+        p::Value::Fixed32(_) => serde_json::json!({"number": number, "wire": "fixed32", "len": 4}),
+        p::Value::Fixed64(_) => serde_json::json!({"number": number, "wire": "fixed64", "len": 8}),
+        p::Value::Bytes(bytes) => {
+            if top && number == 1 {
+                return serde_json::json!({
+                    "number": number,
+                    "wire": "bytes",
+                    "len": bytes.len(),
+                });
+            }
+            if let Some(tags) = preview_tags(bytes) {
+                return serde_json::json!({
+                    "number": number,
+                    "wire": "bytes",
+                    "len": bytes.len(),
+                    "tags": tags,
+                });
+            }
+            let nested = p::decode(bytes).ok().map(|fields| {
+                fields
+                    .iter()
+                    .map(|field| preview_field(field.number, &field.value, false))
+                    .collect::<Vec<_>>()
+            });
+            let mut item = serde_json::json!({
+                "number": number,
+                "wire": "bytes",
+                "len": bytes.len(),
+            });
+            if let Some(fields) = nested.filter(|fields| !fields.is_empty()) {
+                item["fields"] = serde_json::Value::Array(fields);
+            }
+            item
+        }
+    }
+}
+
+fn preview_tags(bytes: &[u8]) -> Option<Vec<String>> {
+    let text = std::str::from_utf8(bytes).ok()?.trim_start();
+    if !text.starts_with('<') {
+        return None;
+    }
+    let mut tags = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('<') {
+        rest = &rest[start + 1..];
+        if rest.starts_with(['/', '!', '?']) {
+            rest = rest.split_once('>').map(|(_, tail)| tail).unwrap_or("");
+            continue;
+        }
+        let end = rest
+            .find(|item: char| item == '>' || item.is_whitespace() || item == '/')
+            .unwrap_or(rest.len());
+        let name = &rest[..end];
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|item| item.is_ascii_alphanumeric() || matches!(item, '_' | '-' | ':'))
+        {
+            return None;
+        }
+        let local = name.rsplit(':').next().unwrap_or(name);
+        if tags.iter().all(|tag| tag != local) {
+            tags.push((*local).to_owned());
+        }
+        if tags.len() == 40 {
+            break;
+        }
+        rest = rest.split_once('>').map(|(_, tail)| tail).unwrap_or("");
+    }
+    (!tags.is_empty()).then_some(tags)
 }
 
 fn escape(text: &str) -> String {
@@ -274,19 +420,37 @@ mod tests {
     #[test]
     fn a_private_post_sets_the_privacy_flag_and_escapes_text() {
         let xml = timeline_xml("a<b>&c", true, &[]);
+        assert!(xml.contains("<id>0</id><username></username>"));
         assert!(xml.contains("<private>1</private>"));
         assert!(xml.contains("a&lt;b&gt;&amp;c"));
         assert!(xml.contains("<contentStyle>2</contentStyle>"));
+        assert!(xml.contains("<appInfo>"));
+        assert_eq!(xml.matches("<private>").count(), 1);
         let body = post_request(&state(), &xml, true, "client1").unwrap();
         let fields = p::decode(&body).unwrap();
         assert_eq!(p::scalar(&fields, 3).unwrap(), 0);
         assert_eq!(p::scalar(&fields, 5).unwrap(), 1);
+        assert_eq!(p::scalar(&fields, 8).unwrap(), 0);
+        assert_eq!(p::scalar(&fields, 9).unwrap(), 0);
+        assert_eq!(p::scalar(&fields, 11).unwrap(), 0);
         assert_eq!(p::data(&fields, 7).unwrap(), b"client1");
         assert!(p::optional(&fields, 4).unwrap().is_none());
+        assert!(p::optional(&fields, 10).unwrap().is_none());
         let inner = p::unbuffer(p::data(&fields, 2).unwrap()).unwrap();
         assert!(std::str::from_utf8(&inner)
             .unwrap()
             .contains("<private>1</private>"));
+        let preview = preview_post("a<b>&c", true).unwrap();
+        let rendered = preview.to_string();
+        assert!(!rendered.contains("a<b>&c"));
+        assert!(!rendered.contains("a&lt;"));
+        assert!(rendered.contains("TimelineObject"));
+        assert!(rendered.contains("appInfo"));
+        assert!(rendered.contains("contentStyle"));
+        let first = &preview["fields"][0];
+        assert_eq!(first["number"], 1);
+        assert!(first.get("fields").is_none());
+        assert!(first.get("tags").is_none());
         let friends = post_request(&state(), &xml, false, "client1").unwrap();
         assert_eq!(p::scalar(&p::decode(&friends).unwrap(), 5).unwrap(), 0);
     }

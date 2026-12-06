@@ -462,6 +462,9 @@ wx daemon stop | - | Stop the owned local daemon without logging out of WeChat
 wx daemon stop --timeout | takes <TIMEOUT>, default 30 | Seconds to wait for the daemon to exit (1 to 300); it is never force-killed
 wx daemon uninstall | - | Disable and remove the installed Linux systemd user service without deleting data
 wx dev | hidden | Hidden development commands
+wx dev moments-post-preview | - | Print a post body locally. No network, no post text, and no account fields
+wx dev moments-post-preview --text | required, takes <TEXT> | Post text. It is encoded and then omitted from the output
+wx dev moments-post-preview --visibility | takes <VISIBILITY>, default private | `private` or `friends`
 wx dev moments-probe | - | Read this account's Moments timeline once and print only a count
 wx dev moments-shape | - | Print field numbers and lengths for one Moments read. No text, name or address
 wx dev moments-shape --cursor | takes <CURSOR> | Page cursor. Use the id printed by a previous timeline read

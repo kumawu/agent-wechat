@@ -10,7 +10,7 @@ use anyhow::{bail, ensure, Result};
 
 pub use crate::sns_object::{SnsComment, SnsImage, SnsLike, SnsPost};
 pub use crate::sns_write::{
-    timeline_xml, UploadedImage, COMMENT_ACTION, DELETE_OP, LIKE_ACTION, UNLIKE_OP,
+    preview_post, timeline_xml, UploadedImage, COMMENT_ACTION, DELETE_OP, LIKE_ACTION, UNLIKE_OP,
 };
 
 pub(crate) const TIMELINE_CGI: u16 = 211;
