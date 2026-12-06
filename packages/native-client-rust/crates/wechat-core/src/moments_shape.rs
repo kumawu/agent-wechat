@@ -9,7 +9,8 @@ use wechat_protocol::protobuf::{self, Value};
 use wechat_protocol::sns::{reply_status, MomentsReadKind};
 
 const MAX_DEPTH: u8 = 6;
-const MAX_NODES: usize = 128;
+const MAX_NODES: usize = 4096;
+const MAX_TAGS: usize = 40;
 
 /// Which read the diagnostic performs.
 #[derive(
@@ -64,6 +65,9 @@ pub struct MomentsFieldShape {
     /// Nested fields when the bytes are themselves a message.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fields: Vec<MomentsFieldShape>,
+    /// Element names when the bytes are XML. Text and attributes are omitted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 /// Structure of one Moments reply. No post text, account name or media address.
@@ -172,14 +176,18 @@ fn prepared(request: &MomentsShapeRequest) -> Result<(MomentsReadKind, &'static 
 }
 
 fn from_body(cgi: &str, cgi_id: u16, bytes: &[u8], elapsed_ms: u64) -> MomentsShapeReport {
-    let (ret, err_msg) = reply_status(bytes).unwrap_or((0, None));
-    let failure = (ret != 0).then(|| "server".to_owned());
+    let status = reply_status(bytes);
+    let (ret, err_msg, failure) = match status {
+        Some((0, message)) => (Some(0), message, None),
+        Some((code, message)) => (Some(code), message, Some("server".to_owned())),
+        None => (None, None, Some("decode".to_owned())),
+    };
     let mut budget = Budget { left: MAX_NODES };
     MomentsShapeReport {
         cgi: cgi.to_owned(),
         cgi_id,
         failure,
-        ret: Some(ret),
+        ret,
         envelope_ret: None,
         http_status: None,
         err_msg,
@@ -236,38 +244,89 @@ fn walk(bytes: &[u8], depth: u8, budget: &mut Budget) -> Vec<MomentsFieldShape> 
 
 fn one(number: u32, value: &Value, depth: u8, budget: &mut Budget) -> MomentsFieldShape {
     match value {
-        Value::Varint(value) => MomentsFieldShape {
+        Value::Varint(value) => shape(
             number,
-            wire: "varint".into(),
-            len: None,
-            varint: Some(value.to_string()),
-            fields: Vec::new(),
-        },
-        Value::Fixed32(_) => MomentsFieldShape {
-            number,
-            wire: "fixed32".into(),
-            len: Some(4),
-            varint: None,
-            fields: Vec::new(),
-        },
-        Value::Fixed64(_) => MomentsFieldShape {
-            number,
-            wire: "fixed64".into(),
-            len: Some(8),
-            varint: None,
-            fields: Vec::new(),
-        },
+            "varint",
+            None,
+            Some(value.to_string()),
+            Vec::new(),
+            Vec::new(),
+        ),
+        Value::Fixed32(_) => shape(number, "fixed32", Some(4), None, Vec::new(), Vec::new()),
+        Value::Fixed64(_) => shape(number, "fixed64", Some(8), None, Vec::new(), Vec::new()),
         Value::Bytes(bytes) => {
-            let nested = walk(bytes, depth + 1, budget);
-            MomentsFieldShape {
-                number,
-                wire: "bytes".into(),
-                len: Some(u32::try_from(bytes.len()).unwrap_or(u32::MAX)),
-                varint: None,
-                fields: nested,
+            if let Some(tags) = xml_tags(bytes) {
+                return shape(number, "bytes", Some(len_of(bytes)), None, Vec::new(), tags);
             }
+            let nested = walk(bytes, depth + 1, budget);
+            shape(
+                number,
+                "bytes",
+                Some(len_of(bytes)),
+                None,
+                nested,
+                Vec::new(),
+            )
         }
     }
+}
+
+fn shape(
+    number: u32,
+    wire: &str,
+    len: Option<u32>,
+    varint: Option<String>,
+    fields: Vec<MomentsFieldShape>,
+    tags: Vec<String>,
+) -> MomentsFieldShape {
+    MomentsFieldShape {
+        number,
+        wire: wire.to_owned(),
+        len,
+        varint,
+        fields,
+        tags,
+    }
+}
+
+fn len_of(bytes: &[u8]) -> u32 {
+    u32::try_from(bytes.len()).unwrap_or(u32::MAX)
+}
+
+fn xml_tags(bytes: &[u8]) -> Option<Vec<String>> {
+    let text = std::str::from_utf8(bytes).ok()?.trim_start();
+    if !text.starts_with('<') {
+        return None;
+    }
+    let mut tags = Vec::new();
+    let mut rest = text;
+    while let Some(start) = rest.find('<') {
+        rest = &rest[start + 1..];
+        if rest.starts_with(['/', '!', '?']) {
+            rest = rest.split_once('>').map(|(_, tail)| tail).unwrap_or("");
+            continue;
+        }
+        let end = rest
+            .find(|item: char| item == '>' || item.is_whitespace() || item == '/')
+            .unwrap_or(rest.len());
+        let name = &rest[..end];
+        if name.is_empty()
+            || !name
+                .chars()
+                .all(|item| item.is_ascii_alphanumeric() || matches!(item, '_' | '-' | ':'))
+        {
+            return None;
+        }
+        let local = name.rsplit(':').next().unwrap_or(name);
+        if tags.iter().all(|tag| tag != local) {
+            tags.push(local.to_owned());
+        }
+        if tags.len() == MAX_TAGS {
+            break;
+        }
+        rest = rest.split_once('>').map(|(_, tail)| tail).unwrap_or("");
+    }
+    (!tags.is_empty()).then_some(tags)
 }
 
 fn elapsed(started: Instant) -> u64 {
@@ -291,10 +350,30 @@ mod tests {
         let report = from_body("mmsnstimeline", 211, &page, 1);
         let text = serde_json::to_string(&report).unwrap();
         assert!(!text.contains("secret"));
-        assert!(!text.contains("TimelineObject"));
+        assert!(text.contains("TimelineObject"));
+        assert!(text.contains("contentDesc"));
         assert!(text.contains("\"number\":4"));
         assert!(text.contains("\"varint\":\"7\""));
         assert_eq!(report.ret, Some(0));
         assert!(report.failure.is_none());
+        let mut page = vec![0x18, 0x04];
+        for id in 1..=4 {
+            let object = [0x08, id];
+            page.extend(p_bytes(4, &object));
+        }
+        let report = from_body("mmsnstimeline", 211, &page, 1);
+        let objects = report
+            .fields
+            .iter()
+            .filter(|field| field.number == 4)
+            .count();
+        assert_eq!(objects, 4);
+        assert!(report.ret.is_none());
+    }
+
+    fn p_bytes(number: u8, value: &[u8]) -> Vec<u8> {
+        let mut out = vec![(number << 3) | 2, value.len() as u8];
+        out.extend_from_slice(value);
+        out
     }
 }

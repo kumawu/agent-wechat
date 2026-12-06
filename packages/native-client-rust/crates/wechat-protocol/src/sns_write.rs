@@ -76,14 +76,15 @@ pub(crate) fn post_request(
     state.validate()?;
     plain_id(client_id)?;
     ensure!(xml.len() <= 128 * 1024, "invalid_moment_request");
+    // With-user count is 3, the list is 4, privacy is 5, and the client id is 7.
+    // A string in the privacy field is rejected before the business body.
     p::message(&[
         p::bytes(1, &wire::base_request(&state.device, state.uin, 0)?),
         p::bytes(2, &p::buffer(xml.as_bytes())),
-        p::uint(3, u64::from(private)),
-        p::uint(4, 0),
-        p::bytes(5, client_id.as_bytes()),
+        p::uint(3, 0),
+        p::uint(5, u64::from(private)),
         p::uint(6, 0),
-        p::uint(7, 0),
+        p::bytes(7, client_id.as_bytes()),
     ])
 }
 
@@ -278,13 +279,16 @@ mod tests {
         assert!(xml.contains("<contentStyle>2</contentStyle>"));
         let body = post_request(&state(), &xml, true, "client1").unwrap();
         let fields = p::decode(&body).unwrap();
-        assert_eq!(p::scalar(&fields, 3).unwrap(), 1);
+        assert_eq!(p::scalar(&fields, 3).unwrap(), 0);
+        assert_eq!(p::scalar(&fields, 5).unwrap(), 1);
+        assert_eq!(p::data(&fields, 7).unwrap(), b"client1");
+        assert!(p::optional(&fields, 4).unwrap().is_none());
         let inner = p::unbuffer(p::data(&fields, 2).unwrap()).unwrap();
         assert!(std::str::from_utf8(&inner)
             .unwrap()
             .contains("<private>1</private>"));
         let friends = post_request(&state(), &xml, false, "client1").unwrap();
-        assert_eq!(p::scalar(&p::decode(&friends).unwrap(), 3).unwrap(), 0);
+        assert_eq!(p::scalar(&p::decode(&friends).unwrap(), 5).unwrap(), 0);
     }
 
     #[test]

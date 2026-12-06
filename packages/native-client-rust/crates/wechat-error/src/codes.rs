@@ -262,6 +262,7 @@ codes! {
     MOMENT_NEEDS_REVIEW = "moment_needs_review",
     MOMENT_NOT_FOUND = "moment_not_found",
     MOMENTS_DECODE_FAILED = "moments_decode_failed",
+    MOMENTS_NOT_VISIBLE = "moments_not_visible",
     MOMENTS_PROTOCOL_UNAVAILABLE = "moments_protocol_unavailable",
     MOMENTS_RATE_LIMITED = "moments_rate_limited",
     MOMENTS_REJECTED = "moments_rejected",

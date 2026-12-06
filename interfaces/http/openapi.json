@@ -4070,6 +4070,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "tags": {
+            "description": "Element names when the bytes are XML. Text and attributes are omitted.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "varint": {
             "description": "Decimal value of a varint.",
             "type": [

@@ -75,8 +75,13 @@ fn moment_failure(error: anyhow::Error) -> Response {
 }
 
 fn moments_error(failure: &wechat_protocol::moments::MomentsFailure) -> (StatusCode, Json<Value>) {
+    let code = if failure.ret == Some(207) {
+        codes::MOMENTS_NOT_VISIBLE.as_str()
+    } else {
+        failure.code()
+    };
     let mut error = json!({
-        "code": failure.code(),
+        "code": code,
         "cgi": failure.cgi,
         "cgiId": failure.cgi_id,
         "failure": failure.failure(),

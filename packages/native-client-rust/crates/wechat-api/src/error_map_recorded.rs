@@ -599,6 +599,7 @@ pub(super) const RECORDED: &[(ErrorCode, u16, &str)] = &[
     (codes::MOMENT_NEEDS_REVIEW, 409, "moment_needs_review"),
     (codes::MOMENT_NOT_FOUND, 404, "moment_not_found"),
     (codes::MOMENTS_DECODE_FAILED, 502, "moments_decode_failed"),
+    (codes::MOMENTS_NOT_VISIBLE, 502, "moments_not_visible"),
     (
         codes::MOMENTS_PROTOCOL_UNAVAILABLE,
         501,

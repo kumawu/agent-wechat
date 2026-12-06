@@ -60,6 +60,7 @@ const BY_MESSAGE: &[(&str, StatusCode)] = &[
     ("moment_needs_review", StatusCode::CONFLICT),
     ("moment_not_found", StatusCode::NOT_FOUND),
     ("moments_decode_failed", StatusCode::BAD_GATEWAY),
+    ("moments_not_visible", StatusCode::BAD_GATEWAY),
     ("moments_protocol_unavailable", StatusCode::NOT_IMPLEMENTED),
     ("moments_rate_limited", StatusCode::TOO_MANY_REQUESTS),
     ("moments_rejected", StatusCode::BAD_GATEWAY),

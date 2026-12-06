@@ -587,6 +587,7 @@ response MomentsShapeReport.fields[] | object | One field. Byte fields contribut
 response MomentsShapeReport.fields[].fields | array of any | Nested fields when the bytes are themselves a message.
 response MomentsShapeReport.fields[].len | integer, nullable, min 0, format uint32 | Byte length of a length-delimited field.
 response MomentsShapeReport.fields[].number | integer, required, min 0, format uint32 | Field number.
+response MomentsShapeReport.fields[].tags | array of string | Element names when the bytes are XML. Text and attributes are omitted.
 response MomentsShapeReport.fields[].varint | string, nullable | Decimal value of a varint.
 response MomentsShapeReport.fields[].wire | string, required | `varint`, `bytes`, `fixed32` or `fixed64`.
 response MomentsShapeReport.httpStatus | integer, nullable, min 0, max 65535, format uint16 | HTTP status when the short link did not return 200.

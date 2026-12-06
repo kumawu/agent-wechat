@@ -2825,7 +2825,11 @@ varint?: string,
 /**
  * Nested fields when the bytes are themselves a message.
  */
-fields: Array<MomentsFieldShape>, };
+fields: Array<MomentsFieldShape>,
+/**
+ * Element names when the bytes are XML. Text and attributes are omitted.
+ */
+tags: Array<string>, };
 export type MomentsShapeReport = {
 /**
  * Short CGI name.
