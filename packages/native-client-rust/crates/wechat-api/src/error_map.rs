@@ -47,6 +47,7 @@ const BY_MESSAGE: &[(&str, StatusCode)] = &[
     ("invalid_forward_request", StatusCode::BAD_REQUEST),
     ("invalid_group_note_request", StatusCode::BAD_REQUEST),
     ("invalid_language", StatusCode::BAD_REQUEST),
+    ("invalid_moment_request", StatusCode::BAD_REQUEST),
     ("invalid_pat_request", StatusCode::BAD_REQUEST),
     ("invalid_recipient_reference", StatusCode::BAD_REQUEST),
     ("invalid_sticker_download", StatusCode::BAD_REQUEST),
@@ -55,6 +56,10 @@ const BY_MESSAGE: &[(&str, StatusCode)] = &[
     ("invalid_sticker_placement", StatusCode::BAD_REQUEST),
     ("invalid_sticker_source", StatusCode::BAD_REQUEST),
     ("message_not_found", StatusCode::NOT_FOUND),
+    ("moment_comment_not_found", StatusCode::NOT_FOUND),
+    ("moment_needs_review", StatusCode::CONFLICT),
+    ("moment_not_found", StatusCode::NOT_FOUND),
+    ("moments_protocol_unavailable", StatusCode::NOT_IMPLEMENTED),
     ("no_contact_change", StatusCode::BAD_REQUEST),
     // The public code a lookup of an unknown item already reports through the
     // "no rows" rule below, such as `GET /threads/{id}` for an unknown chat.

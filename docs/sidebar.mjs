@@ -27,6 +27,7 @@ export const sidebar = [
       "use/stickers",
       "use/contacts",
       "use/groups",
+      "use/moments",
       "use/calls",
       "use/settings",
       "use/maintain",

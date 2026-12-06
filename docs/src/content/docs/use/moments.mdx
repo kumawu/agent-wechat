@@ -1,0 +1,112 @@
+---
+title: Moments
+description: Read the Moments timeline, publish a post, and like or comment on one.
+---
+
+import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
+
+Read Moments posts, publish one, and like or comment on it. Reads need the `read` scope. Writes need the `send` scope and an `Idempotency-Key`, the same as [sending a message](/use/send/).
+
+<Aside type="caution" title="The WeChat request is not included">
+This build does not contain the Moments network request. On a signed-in native account every call fails with `moments_protocol_unavailable` and nothing is sent. The local simulator keeps posts in memory for that daemon process, so you can try the commands there. Likes and comments from other people are not delivered on the event stream.
+</Aside>
+
+## Read posts
+
+The timeline is the posts this account can see, newest first. Add a person to list only their visible posts. `nextCursor` asks for the next, older page.
+
+<Tabs syncKey="client">
+<TabItem label="CLI">
+
+```bash
+wx moments list --limit 20
+wx moments list --user wxid_friend
+wx moments get POST_ID
+```
+
+</TabItem>
+<TabItem label="HTTP API">
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" \
+  "$WX/accounts/$ACCOUNT/moments?limit=20"
+curl -H "Authorization: Bearer $TOKEN" \
+  "$WX/accounts/$ACCOUNT/moments?username=wxid_friend"
+curl -H "Authorization: Bearer $TOKEN" \
+  "$WX/accounts/$ACCOUNT/moments/POST_ID"
+```
+
+</TabItem>
+</Tabs>
+
+A private post, or one this account is excluded from, is omitted. Asking for it by id returns `moment_not_found`.
+
+## Publish a post
+
+A post needs text, up to nine images, or both. Images are JPEG, PNG or WebP, at most 1 MiB each. Visibility is `friends` (the default), `private`, `share-with` or `exclude`. The last two take one or more `--user` names.
+
+<Tabs syncKey="client">
+<TabItem label="CLI">
+
+```bash
+wx moments post --text "Out walking" --idempotency-key walk-1
+wx moments post --text "The lake" --image lake.png --image dock.jpg \
+  --visibility private --idempotency-key lake-1
+wx moments post --text "For the group" --visibility share-with \
+  --user wxid_alice --user wxid_bob --idempotency-key group-1
+```
+
+</TabItem>
+<TabItem label="HTTP API">
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: walk-1" \
+  -d '{"text":"Out walking"}' \
+  "$WX/accounts/$ACCOUNT/moments"
+```
+
+Send images as `images`, each with `contentType` and `dataBase64`. The response lists each image's id, type, size and SHA-256, not the bytes.
+
+</TabItem>
+</Tabs>
+
+The same key and body return the original post. A different body with that key returns `idempotency_conflict`. Look up a finished write with `GET /moment-mutations/by-idempotency-key?key=walk-1`.
+
+## Like and comment
+
+<Tabs syncKey="client">
+<TabItem label="CLI">
+
+```bash
+wx moments like POST_ID --idempotency-key like-1
+wx moments unlike POST_ID --idempotency-key unlike-1
+wx moments comment POST_ID --text "Looks great" --idempotency-key comment-1
+wx moments comment POST_ID --text "Thanks" --reply-to COMMENT_ID \
+  --idempotency-key reply-1
+```
+
+</TabItem>
+<TabItem label="HTTP API">
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: like-1" \
+  "$WX/accounts/$ACCOUNT/moments/POST_ID/likes"
+curl -X DELETE -H "Authorization: Bearer $TOKEN" -H "Idempotency-Key: unlike-1" \
+  "$WX/accounts/$ACCOUNT/moments/POST_ID/likes"
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -H "Idempotency-Key: reply-1" \
+  -d '{"text":"Thanks","replyTo":"COMMENT_ID"}' \
+  "$WX/accounts/$ACCOUNT/moments/POST_ID/comments"
+```
+
+</TabItem>
+</Tabs>
+
+Liking a post you already like, or removing a like that is already gone, returns the post as it is. A reply's `replyTo` is a comment id on that same post.
+
+<Aside title="Good to know">
+- Chat image upload is a different request. A picture sent in a chat is not a Moments post.
+- The simulator has no friend list. A `friends` post is visible to whoever asks. `private`, `share-with` and `exclude` are still applied.
+- A receipt is kept for 30 days. After that, reusing the key can publish again.
+</Aside>

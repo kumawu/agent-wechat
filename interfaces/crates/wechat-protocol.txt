@@ -1632,6 +1632,7 @@ fn wechat_protocol::mmtls::section | fn(b: &[u8]) -> alloc::vec::Vec<u8> | MISSI
 fn wechat_protocol::mmtls::short_exchange_async | async fn(session: &wechat_protocol::mmtls::ShortSession, host: &str, path: &str, payload: &[u8], timeout: core::time::Duration, http: &dyn wechat_protocol::transport::HttpTransport, clock: &dyn wechat_protocol::transport::Clock) -> anyhow::Result<alloc::vec::Vec<u8>> | Asynchronous MMTLS short-link exchange using a pluggable [`HttpTransport`] and [`Clock`].
 fn wechat_protocol::mmtls::unpack_longlink | fn(input: &[u8]) -> anyhow::Result<wechat_protocol::mmtls::Longlink> | MISSING DOC
 fn wechat_protocol::mmtls::validate_host | fn(name: &str) -> anyhow::Result<()> | MISSING DOC
+fn wechat_protocol::moments::unavailable | fn() -> anyhow::Error | An error meaning no Moments request was built or handed to a transport.
 fn wechat_protocol::observed_created_group | fn(raw: &[u8]) -> core::option::Option<alloc::string::String> | Recover a valid create identity even when another success field is malformed. This is evidence for review, never permission to repeat the creation.
 fn wechat_protocol::openim::decode_response | fn(bytes: &[u8], requested_username: &str) -> anyhow::Result<wechat_protocol::openim::OpenImContact> | Decode an authenticated OpenIM response and require the exact requested contact identity.
 fn wechat_protocol::openim::request | fn(username: &str, room: core::option::Option<&str>, ticket: core::option::Option<&str>) -> anyhow::Result<alloc::vec::Vec<u8>> | Encode an exact OpenIM lookup with optional ordinary/OpenIM group context and ticket.
@@ -2146,6 +2147,7 @@ impl core::error::Error for wechat_protocol::media::ChannelsDownloadFailure | im
 impl core::error::Error for wechat_protocol::media::LargeFileDownloadError | impl | -
 impl core::error::Error for wechat_protocol::media::LargeFileUploadFailure | impl | -
 impl core::error::Error for wechat_protocol::media::VideoRepresentationMismatch | impl | -
+impl core::error::Error for wechat_protocol::moments::MomentsProtocolUnavailable | impl | -
 impl core::error::Error for wechat_protocol::openim::OpenImServiceError | impl | -
 impl core::error::Error for wechat_protocol::transport::TransportError | impl | -
 impl core::fmt::Debug for wechat_protocol::AccountIdentity | impl | -
@@ -2249,6 +2251,7 @@ impl core::fmt::Debug for wechat_protocol::media::VideoRepresentationMismatch | 
 impl core::fmt::Debug for wechat_protocol::media::VoiceCdnDescriptor | impl | -
 impl core::fmt::Debug for wechat_protocol::media_send::MediaSendResult | impl | -
 impl core::fmt::Debug for wechat_protocol::media_send::SendStatus | impl | -
+impl core::fmt::Debug for wechat_protocol::moments::MomentsProtocolUnavailable | impl | -
 impl core::fmt::Debug for wechat_protocol::openim::OpenImContact | impl | -
 impl core::fmt::Debug for wechat_protocol::openim::OpenImServiceError | impl | -
 impl core::fmt::Debug for wechat_protocol::pat::SendPatResponse | impl | -
@@ -2285,6 +2288,7 @@ impl core::fmt::Display for wechat_protocol::media::ChannelsDownloadFailure | im
 impl core::fmt::Display for wechat_protocol::media::LargeFileDownloadError | impl | -
 impl core::fmt::Display for wechat_protocol::media::LargeFileUploadFailure | impl | -
 impl core::fmt::Display for wechat_protocol::media::VideoRepresentationMismatch | impl | -
+impl core::fmt::Display for wechat_protocol::moments::MomentsProtocolUnavailable | impl | -
 impl core::fmt::Display for wechat_protocol::openim::OpenImServiceError | impl | -
 impl core::fmt::Display for wechat_protocol::transport::TransportError | impl | -
 impl core::hash::Hash for wechat_protocol::AccountInterrupted | impl | -
@@ -2670,6 +2674,7 @@ mod wechat_protocol::forward | - | Wire codecs and XML builders for native messa
 mod wechat_protocol::media | - | Bounded native CDN transport. This uses the observed HTTP carrier on port 443, not HTTPS. Media encryption and advertised size/digests are checked separately.
 mod wechat_protocol::media_send | - | Final media-message metadata. CDN upload and message submission are separate steps; persist source bytes, generated keys and intent before either step.
 mod wechat_protocol::mmtls | - | Fresh pinned MMTLS handshake and authenticated shortlink exchange.
+mod wechat_protocol::moments | - | Moments (朋友圈, SNS).
 mod wechat_protocol::openim | - | Read one exact OpenIM contact through the supported native contact operation.
 mod wechat_protocol::pat | - | Pats (拍一拍, "Tickle" in the English desktop client): CGI 849 `sendpat`.
 mod wechat_protocol::protobuf | - | Bounded numbered protobuf primitives. Unknown fields and full u64 values survive.
@@ -2847,6 +2852,7 @@ struct wechat_protocol::mmtls::Longlink | struct { public fields } | MISSING DOC
 struct wechat_protocol::mmtls::Record | struct { public fields } | MISSING DOC
 struct wechat_protocol::mmtls::ShortSession | struct { public fields } | MISSING DOC
 struct wechat_protocol::mmtls::Ticket | struct { public fields } | MISSING DOC
+struct wechat_protocol::moments::MomentsProtocolUnavailable | struct unit | The SNS codec is not in this crate, so the operation was not submitted.
 struct wechat_protocol::openim::OpenImContact | struct { public fields } | Supplied contact fields for one accepted OpenIM identity.
 struct wechat_protocol::openim::OpenImServiceError | struct { public fields } | A service rejection retaining the signed OpenIM response code.
 struct wechat_protocol::pat::SendPatResponse | struct { public fields } | Reply to `sendpat`.

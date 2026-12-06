@@ -403,6 +403,7 @@ pub(super) const RECORDED: &[(ErrorCode, u16, &str)] = &[
         "invalid_request",
     ),
     (codes::INVALID_METADATA_IDENTITY, 400, "invalid_request"),
+    (codes::INVALID_MOMENT_REQUEST, 400, "invalid_moment_request"),
     (codes::INVALID_PAT_REQUEST, 400, "invalid_pat_request"),
     (codes::INVALID_PIN_RECEIPT, 400, "invalid_request"),
     (
@@ -589,6 +590,18 @@ pub(super) const RECORDED: &[(ErrorCode, u16, &str)] = &[
         codes::MISSING_VERIFIED_MESSAGE_SEQUENCE,
         500,
         "operation_failed",
+    ),
+    (
+        codes::MOMENT_COMMENT_NOT_FOUND,
+        404,
+        "moment_comment_not_found",
+    ),
+    (codes::MOMENT_NEEDS_REVIEW, 409, "moment_needs_review"),
+    (codes::MOMENT_NOT_FOUND, 404, "moment_not_found"),
+    (
+        codes::MOMENTS_PROTOCOL_UNAVAILABLE,
+        501,
+        "moments_protocol_unavailable",
     ),
     (codes::NO_CONTACT_CHANGE, 400, "no_contact_change"),
     (codes::NORMAL_VIDEO_FORMAT, 500, "operation_failed"),

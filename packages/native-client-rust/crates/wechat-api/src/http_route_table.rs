@@ -1454,6 +1454,13 @@ pub(crate) const ROUTES: &[Route] = &[
         ],
         summary: "Issue a short-lived single-use ticket for opening a call WebSocket from a browser.",
     },
+    Route {method:"GET",path:"/v1/accounts/{a}/moments",id:"listMoments",tag:"moments",scope:Scope::One("read"),idempotency:Idempotency::No,request:Body::None,query:Body::Type("MomentQuery"),response:Body::Type("MomentPage"),status:200,sdk:&[("response","MomentPage")],summary:"List Moments posts this account can see."},
+    Route {method:"GET",path:"/v1/accounts/{a}/moments/{id}",id:"getMoment",tag:"moments",scope:Scope::One("read"),idempotency:Idempotency::No,request:Body::None,query:Body::None,response:Body::Type("Moment"),status:200,sdk:&[("response","Moment")],summary:"Read one Moments post this account can see."},
+    Route {method:"POST",path:"/v1/accounts/{a}/moments",id:"postMoment",tag:"moments",scope:Scope::One("send"),idempotency:Idempotency::Required,request:Body::Type("PostMomentRequest"),query:Body::None,response:Body::Type("Moment"),status:201,sdk:&[("response","Moment")],summary:"Publish a text or image Moments post."},
+    Route {method:"POST",path:"/v1/accounts/{a}/moments/{id}/likes",id:"likeMoment",tag:"moments",scope:Scope::One("send"),idempotency:Idempotency::Required,request:Body::None,query:Body::None,response:Body::Type("Moment"),status:200,sdk:&[("response","Moment")],summary:"Like a Moments post."},
+    Route {method:"DELETE",path:"/v1/accounts/{a}/moments/{id}/likes",id:"unlikeMoment",tag:"moments",scope:Scope::One("send"),idempotency:Idempotency::Required,request:Body::None,query:Body::None,response:Body::Type("Moment"),status:200,sdk:&[("response","Moment")],summary:"Remove this account's like from a Moments post."},
+    Route {method:"POST",path:"/v1/accounts/{a}/moments/{id}/comments",id:"commentMoment",tag:"moments",scope:Scope::One("send"),idempotency:Idempotency::Required,request:Body::Type("MomentCommentRequest"),query:Body::None,response:Body::Type("Moment"),status:201,sdk:&[("response","Moment")],summary:"Comment on a Moments post, or reply to one of its comments."},
+    Route {method:"GET",path:"/v1/accounts/{a}/moment-mutations/by-idempotency-key",id:"momentMutationByKey",tag:"moments",scope:Scope::One("send"),idempotency:Idempotency::No,request:Body::None,query:Body::Type("MomentKeyQuery"),response:Body::Type("Moment"),status:200,sdk:&[("response","Moment")],summary:"Read the post a Moments write returned for its idempotency key."},
     Route {
         method: "GET",
         path: "/v1/accounts/{a}/calls/socket",

@@ -3703,6 +3703,334 @@
           }
         ]
       },
+      "Moment": {
+        "additionalProperties": false,
+        "description": "One Moments post as the API returns it. Image bytes are not included.",
+        "properties": {
+          "authorId": {
+            "description": "Username of the author.",
+            "type": "string"
+          },
+          "comments": {
+            "description": "Comments and replies, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/MomentComment"
+            },
+            "type": "array"
+          },
+          "createdAt": {
+            "description": "When the post was published, as Unix seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Post id. Pass it back unchanged to like, unlike or comment.",
+            "type": "string"
+          },
+          "images": {
+            "description": "Images, in the order they were published.",
+            "items": {
+              "$ref": "#/components/schemas/MomentImage"
+            },
+            "type": "array"
+          },
+          "likes": {
+            "description": "Likes, oldest first.",
+            "items": {
+              "$ref": "#/components/schemas/MomentLike"
+            },
+            "type": "array"
+          },
+          "text": {
+            "description": "Post text. Empty when the post is images only.",
+            "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/MomentVisibility",
+            "description": "Who can see the post."
+          }
+        },
+        "required": [
+          "id",
+          "authorId",
+          "text",
+          "images",
+          "visibility",
+          "createdAt",
+          "likes",
+          "comments"
+        ],
+        "type": "object"
+      },
+      "MomentComment": {
+        "additionalProperties": false,
+        "description": "One comment or reply on a post.",
+        "properties": {
+          "createdAt": {
+            "description": "When the comment was recorded, as Unix seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "id": {
+            "description": "Comment id, stable for this post.",
+            "type": "string"
+          },
+          "replyTo": {
+            "description": "The comment this one replies to, when it is a reply.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "description": "Comment text.",
+            "type": "string"
+          },
+          "userId": {
+            "description": "Username of the account that wrote the comment.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "userId",
+          "text",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "MomentCommentRequest": {
+        "additionalProperties": false,
+        "description": "A comment, or a reply when `replyTo` is set.",
+        "properties": {
+          "replyTo": {
+            "default": null,
+            "description": "Comment id to reply to, on the same post.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "description": "Comment text, at most 1,000 bytes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "type": "object"
+      },
+      "MomentImage": {
+        "additionalProperties": false,
+        "description": "One image on a post, without the bytes.",
+        "properties": {
+          "byteLength": {
+            "description": "Decoded size in bytes.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "contentType": {
+            "description": "`image/jpeg`, `image/png` or `image/webp`.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Image id, stable for this post.",
+            "type": "string"
+          },
+          "sha256": {
+            "description": "Lowercase hex SHA-256 of the decoded bytes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "contentType",
+          "byteLength",
+          "sha256"
+        ],
+        "type": "object"
+      },
+      "MomentImageInput": {
+        "additionalProperties": false,
+        "description": "An image to publish, as standard base64.",
+        "properties": {
+          "contentType": {
+            "description": "`image/jpeg`, `image/png` or `image/webp`.",
+            "type": "string"
+          },
+          "dataBase64": {
+            "description": "Standard base64 of the image, at most 1 MiB decoded. No `data:` prefix.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contentType",
+          "dataBase64"
+        ],
+        "type": "object"
+      },
+      "MomentKeyQuery": {
+        "additionalProperties": false,
+        "description": "Query for a Moments write looked up by its idempotency key.",
+        "properties": {
+          "key": {
+            "description": "The `Idempotency-Key` of the original post, like, unlike or comment.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
+      "MomentLike": {
+        "additionalProperties": false,
+        "description": "One like on a post.",
+        "properties": {
+          "createdAt": {
+            "description": "When the like was recorded, as Unix seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "userId": {
+            "description": "Username of the account that liked the post.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "userId",
+          "createdAt"
+        ],
+        "type": "object"
+      },
+      "MomentPage": {
+        "additionalProperties": false,
+        "description": "A page of Moments posts, newest first.",
+        "properties": {
+          "items": {
+            "description": "Posts on this page.",
+            "items": {
+              "$ref": "#/components/schemas/Moment"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Pass as `cursor` to read the next, older page. Absent on the last page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "MomentQuery": {
+        "additionalProperties": false,
+        "description": "Which posts to list.",
+        "properties": {
+          "cursor": {
+            "default": null,
+            "description": "Continue after this post id, from the previous page's `nextCursor`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "limit": {
+            "default": null,
+            "description": "How many posts to return, from 1 to 50. Defaults to 20.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "username": {
+            "default": null,
+            "description": "List this person's posts. Omit for the timeline of posts this account can see.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "MomentVisibility": {
+        "additionalProperties": false,
+        "description": "Visibility of one post. `usernames` is required for `shareWith` and `exclude`,\nand must be empty otherwise.",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/MomentVisibilityMode",
+            "default": "friends",
+            "description": "`friends`, `private`, `shareWith` or `exclude`. Defaults to `friends`."
+          },
+          "usernames": {
+            "default": [],
+            "description": "Usernames for `shareWith` and `exclude`. Empty for `friends` and `private`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "mode",
+          "usernames"
+        ],
+        "type": "object"
+      },
+      "MomentVisibilityInput": {
+        "additionalProperties": false,
+        "description": "Visibility of one post. `usernames` is required for `shareWith` and `exclude`,\nand must be empty otherwise.",
+        "properties": {
+          "mode": {
+            "$ref": "#/components/schemas/MomentVisibilityMode",
+            "default": "friends",
+            "description": "`friends`, `private`, `shareWith` or `exclude`. Defaults to `friends`."
+          },
+          "usernames": {
+            "default": [],
+            "description": "Usernames for `shareWith` and `exclude`. Empty for `friends` and `private`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      },
+      "MomentVisibilityMode": {
+        "description": "Who can see a Moments post.",
+        "oneOf": [
+          {
+            "const": "friends",
+            "description": "Friends. The local stand-in treats every viewer as a friend.",
+            "type": "string"
+          },
+          {
+            "const": "private",
+            "description": "Only the author.",
+            "type": "string"
+          },
+          {
+            "const": "shareWith",
+            "description": "Only the named usernames, and the author.",
+            "type": "string"
+          },
+          {
+            "const": "exclude",
+            "description": "Friends except the named usernames.",
+            "type": "string"
+          }
+        ]
+      },
       "MoveCustomStickerRequest": {
         "additionalProperties": false,
         "description": "Move one Saved sticker using a collection revision precondition.",
@@ -6236,6 +6564,34 @@
           "languageId",
           "text"
         ],
+        "type": "object"
+      },
+      "PostMomentRequest": {
+        "additionalProperties": false,
+        "description": "A new Moments post. Provide text, images, or both.",
+        "properties": {
+          "images": {
+            "default": [],
+            "description": "Up to 9 images, in display order.",
+            "items": {
+              "$ref": "#/components/schemas/MomentImageInput"
+            },
+            "type": "array"
+          },
+          "text": {
+            "default": "",
+            "description": "Post text, at most 10,000 bytes. Required when `images` is empty.",
+            "type": "string"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/MomentVisibilityInput",
+            "default": {
+              "mode": "friends",
+              "usernames": []
+            },
+            "description": "Who can see the post. Defaults to friends."
+          }
+        },
         "type": "object"
       },
       "QrQuery": {
@@ -12822,6 +13178,472 @@
         ]
       }
     },
+    "/v1/accounts/{a}/moment-mutations/by-idempotency-key": {
+      "get": {
+        "operationId": "momentMutationByKey",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The fields of this object are separate query parameters.",
+            "explode": true,
+            "in": "query",
+            "name": "momentKeyQuery",
+            "schema": {
+              "$ref": "#/components/schemas/MomentKeyQuery"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Moment"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "send"
+            ]
+          }
+        ],
+        "summary": "Read the post a Moments write returned for its idempotency key.",
+        "tags": [
+          "moments"
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/Moment"
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{a}/moments": {
+      "get": {
+        "operationId": "listMoments",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The fields of this object are separate query parameters.",
+            "explode": true,
+            "in": "query",
+            "name": "momentQuery",
+            "schema": {
+              "$ref": "#/components/schemas/MomentQuery"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MomentPage"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "List Moments posts this account can see.",
+        "tags": [
+          "moments"
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/MomentPage"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "postMoment",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeating a request with the same key returns the original result instead of repeating the work.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostMomentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Moment"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "send"
+            ]
+          }
+        ],
+        "summary": "Publish a text or image Moments post.",
+        "tags": [
+          "moments"
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/Moment"
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{a}/moments/{id}": {
+      "get": {
+        "operationId": "getMoment",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Moments post ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Moment"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Read one Moments post this account can see.",
+        "tags": [
+          "moments"
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/Moment"
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{a}/moments/{id}/comments": {
+      "post": {
+        "operationId": "commentMoment",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Moments post ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeating a request with the same key returns the original result instead of repeating the work.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MomentCommentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Moment"
+                }
+              }
+            },
+            "description": "Created."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "send"
+            ]
+          }
+        ],
+        "summary": "Comment on a Moments post, or reply to one of its comments.",
+        "tags": [
+          "moments"
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/Moment"
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{a}/moments/{id}/likes": {
+      "delete": {
+        "operationId": "unlikeMoment",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Moments post ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeating a request with the same key returns the original result instead of repeating the work.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Moment"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "send"
+            ]
+          }
+        ],
+        "summary": "Remove this account's like from a Moments post.",
+        "tags": [
+          "moments"
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/Moment"
+          }
+        ]
+      },
+      "post": {
+        "operationId": "likeMoment",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Moments post ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Repeating a request with the same key returns the original result instead of repeating the work.",
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Moment"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "send"
+            ]
+          }
+        ],
+        "summary": "Like a Moments post.",
+        "tags": [
+          "moments"
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/Moment"
+          }
+        ]
+      }
+    },
     "/v1/accounts/{a}/operations/{id}": {
       "delete": {
         "deprecated": true,
@@ -15225,6 +16047,10 @@
     {
       "description": "Saved messages, sending and recall.",
       "name": "messages"
+    },
+    {
+      "description": "Moments posts, likes and comments. The native SNS codec is not included.",
+      "name": "moments"
     },
     {
       "description": "Daemon health, status and shutdown.",

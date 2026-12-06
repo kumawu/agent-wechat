@@ -21,6 +21,7 @@ mod media;
 pub struct SimulatorUpstream {
     address: SocketAddr,
     token: Arc<String>,
+    moments: Arc<wechat_core::MemoryMoments>,
 }
 impl SimulatorUpstream {
     pub fn new(address: SocketAddr, token: String) -> Result<Self> {
@@ -35,6 +36,7 @@ impl SimulatorUpstream {
         Ok(Self {
             address,
             token: Arc::new(token),
+            moments: Arc::new(wechat_core::MemoryMoments::new()),
         })
     }
     fn rpc<T: DeserializeOwned>(&self, request: &Request) -> Result<T> {
@@ -231,6 +233,9 @@ impl Upstream for SimulatorUpstream {
     }
     fn kind(&self) -> UpstreamKind {
         UpstreamKind::Simulator
+    }
+    fn moments(&self) -> Arc<dyn wechat_core::MomentsWire> {
+        self.moments.clone()
     }
     fn download_sticker(
         &self,

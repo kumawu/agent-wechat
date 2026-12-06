@@ -595,6 +595,11 @@ pub trait Upstream: Send + Sync {
             }
         )
     }
+    /// Moments operations. Native accounts refuse before any network write.
+    /// The simulator returns its in-memory stand-in.
+    fn moments(&self) -> std::sync::Arc<dyn crate::MomentsWire> {
+        std::sync::Arc::new(crate::moments_memory::UnavailableMoments)
+    }
     fn push_connection(&self, _state: &AccountState) -> Result<Box<dyn PushConnection>> {
         bail!(
             "{}",

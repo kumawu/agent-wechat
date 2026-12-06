@@ -269,6 +269,7 @@ pub static RUNTIME_KINDS: &[RuntimeKind] = &[
     kind("send-projection:", Tail::Text, ID, KEEP, Growth::OtherCleanup, "Profile write receipt for an accepted send; removed with its send after 90 days."),
     kind("pat-send-reply:", Tail::Text, ID, KEEP, Growth::OtherCleanup, "Sealed reply of an accepted pat send, from which its profile row is written; removed with its send after 90 days."),
     kind("media-projection:", Tail::Text, ID, KEEP, Growth::OtherCleanup, "Profile write receipt for an accepted media send; removed with its job after 90 days."),
+    kind("moment-op:", Tail::Sha256, 10 + 64, R30, Growth::PerTraffic, "Idempotency receipt for one Moments post, like or comment. Removed after 30 days."),
     kind("sticker-send:", Tail::Text, ID, KEEP, Growth::OtherCleanup, "Profile write receipt for an accepted sticker send; removed with its job after 90 days."),
     kind("forward-projection:", Tail::Text, ID, KEEP, Growth::OtherCleanup, "Profile write receipt for an accepted message forward; removed with its forward after 90 days."),
     kind("thread-read-notification:", Tail::Sha256, 25 + 64, RuntimeRetention::Retire(READ_NOTIFICATION, RECEIPT_DAYS), Growth::PerTraffic, "A read notification was submitted; its key is retired so it is never sent twice."),

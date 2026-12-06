@@ -81,6 +81,15 @@ request MessageForwardRequest.mode | string, required, values separate|combine |
 request MessageForwardRequest.note | string, nullable | Optional trailing comment message sent after the forwarded message(s).
 request MessageForwardRequest.sourceThreadId | string, nullable | Optional source chat ID guard. When provided, every referenced message must belong to this thread.
 request MessageForwardRequest.title | string, nullable | Optional chat-history title override for `combine` mode. Rejected when `mode` is `separate`.
+request MomentCommentRequest | object, rejects unknown fields | A comment, or a reply when `replyTo` is set.
+request MomentCommentRequest.replyTo | string, nullable, default null | Comment id to reply to, on the same post.
+request MomentCommentRequest.text | string, required | Comment text, at most 1,000 bytes.
+request MomentKeyQuery | object, rejects unknown fields | Query for a Moments write looked up by its idempotency key.
+request MomentKeyQuery.key | string, required | The `Idempotency-Key` of the original post, like, unlike or comment.
+request MomentQuery | object, rejects unknown fields | Which posts to list.
+request MomentQuery.cursor | string, nullable, default null | Continue after this post id, from the previous page's `nextCursor`.
+request MomentQuery.limit | integer, nullable, min 0, format uint32, default null | How many posts to return, from 1 to 50. Defaults to 20.
+request MomentQuery.username | string, nullable, default null | List this person's posts. Omit for the timeline of posts this account can see.
 request MoveCustomStickerRequest | object, rejects unknown fields | Move one Saved sticker using a collection revision precondition.
 request MoveCustomStickerRequest.position | object, required, rejects unknown fields | Requested relative placement.
 request MoveCustomStickerRequest.position.afterId | string, nullable | Place immediately after this identity; null places the item first.
@@ -169,6 +178,15 @@ request PatSendRequest.kind | string, required, values pat | pat: Pat a member o
 request PatSendRequest.referenceMessageId | string, nullable | Saved message whose sender you are patting, as when you right-click its avatar. Defaults to that member's latest message in the chat.
 request PatSendRequest.threadId | string, required | ID of the chat.
 request PatSendRequest.userId | string, required | Account ID of the member to pat. Your own ID pats yourself.
+request PostMomentRequest | object, rejects unknown fields | A new Moments post. Provide text, images, or both.
+request PostMomentRequest.images | array of object, default [] | Up to 9 images, in display order.
+request PostMomentRequest.images[] | object, rejects unknown fields | An image to publish, as standard base64.
+request PostMomentRequest.images[].contentType | string, required | `image/jpeg`, `image/png` or `image/webp`.
+request PostMomentRequest.images[].dataBase64 | string, required | Standard base64 of the image, at most 1 MiB decoded. No `data:` prefix.
+request PostMomentRequest.text | string, default  | Post text, at most 10,000 bytes. Required when `images` is empty.
+request PostMomentRequest.visibility | object, default {"mode":"friends","usernames":[]}, rejects unknown fields | Who can see the post. Defaults to friends.
+request PostMomentRequest.visibility.mode | string, values friends|private|shareWith|exclude, default friends | `friends`, `private`, `shareWith` or `exclude`. Defaults to `friends`.
+request PostMomentRequest.visibility.usernames | array of string, default [] | Usernames for `shareWith` and `exclude`. Empty for `friends` and `private`.
 request QrQuery | object, rejects unknown fields | Options for fetching a login QR code.
 request QrQuery.generation | integer, nullable, min 0, format uint64 | Only return the QR code if it is still this generation. A newer code fails with `login_challenge_superseded`.
 request RefreshAvatarRequest | object, rejects unknown fields | Optional group context for an OpenIM member's avatar lookup.
@@ -489,6 +507,59 @@ response MessageDownloadPreview.summary.includedItems | integer, required, min 0
 response MessageDownloadPreview.summary.skippedItems | integer, required, min 0, format uint32 | Number of items skipped because they are expired, unsupported, or uncached under `cachedOnly`.
 response MessageDownloadPreview.summary.totalItems | integer, required, min 0, format uint32 | Total selected messages inspected.
 response MessageDownloadPreview.summary.unknownSizeCount | integer, required, min 0, format uint32 | Number of included items whose size is unknown until retrieved.
+response Moment | object | One Moments post as the API returns it. Image bytes are not included.
+response Moment.authorId | string, required | Username of the author.
+response Moment.comments | array of object, required | Comments and replies, oldest first.
+response Moment.comments[] | object | One comment or reply on a post.
+response Moment.comments[].createdAt | integer, required, format int64 | When the comment was recorded, as Unix seconds.
+response Moment.comments[].id | string, required | Comment id, stable for this post.
+response Moment.comments[].replyTo | string, nullable | The comment this one replies to, when it is a reply.
+response Moment.comments[].text | string, required | Comment text.
+response Moment.comments[].userId | string, required | Username of the account that wrote the comment.
+response Moment.createdAt | integer, required, format int64 | When the post was published, as Unix seconds.
+response Moment.id | string, required | Post id. Pass it back unchanged to like, unlike or comment.
+response Moment.images | array of object, required | Images, in the order they were published.
+response Moment.images[] | object | One image on a post, without the bytes.
+response Moment.images[].byteLength | integer, required, min 0, format uint64 | Decoded size in bytes.
+response Moment.images[].contentType | string, required | `image/jpeg`, `image/png` or `image/webp`.
+response Moment.images[].id | string, required | Image id, stable for this post.
+response Moment.images[].sha256 | string, required | Lowercase hex SHA-256 of the decoded bytes.
+response Moment.likes | array of object, required | Likes, oldest first.
+response Moment.likes[] | object | One like on a post.
+response Moment.likes[].createdAt | integer, required, format int64 | When the like was recorded, as Unix seconds.
+response Moment.likes[].userId | string, required | Username of the account that liked the post.
+response Moment.text | string, required | Post text. Empty when the post is images only.
+response Moment.visibility | object, required | Who can see the post.
+response Moment.visibility.mode | string, required, values friends|private|shareWith|exclude | `friends`, `private`, `shareWith` or `exclude`. Defaults to `friends`.
+response Moment.visibility.usernames | array of string, required | Usernames for `shareWith` and `exclude`. Empty for `friends` and `private`.
+response MomentPage | object | A page of Moments posts, newest first.
+response MomentPage.items | array of object, required | Posts on this page.
+response MomentPage.items[] | object | One Moments post as the API returns it. Image bytes are not included.
+response MomentPage.items[].authorId | string, required | Username of the author.
+response MomentPage.items[].comments | array of object, required | Comments and replies, oldest first.
+response MomentPage.items[].comments[] | object | One comment or reply on a post.
+response MomentPage.items[].comments[].createdAt | integer, required, format int64 | When the comment was recorded, as Unix seconds.
+response MomentPage.items[].comments[].id | string, required | Comment id, stable for this post.
+response MomentPage.items[].comments[].replyTo | string, nullable | The comment this one replies to, when it is a reply.
+response MomentPage.items[].comments[].text | string, required | Comment text.
+response MomentPage.items[].comments[].userId | string, required | Username of the account that wrote the comment.
+response MomentPage.items[].createdAt | integer, required, format int64 | When the post was published, as Unix seconds.
+response MomentPage.items[].id | string, required | Post id. Pass it back unchanged to like, unlike or comment.
+response MomentPage.items[].images | array of object, required | Images, in the order they were published.
+response MomentPage.items[].images[] | object | One image on a post, without the bytes.
+response MomentPage.items[].images[].byteLength | integer, required, min 0, format uint64 | Decoded size in bytes.
+response MomentPage.items[].images[].contentType | string, required | `image/jpeg`, `image/png` or `image/webp`.
+response MomentPage.items[].images[].id | string, required | Image id, stable for this post.
+response MomentPage.items[].images[].sha256 | string, required | Lowercase hex SHA-256 of the decoded bytes.
+response MomentPage.items[].likes | array of object, required | Likes, oldest first.
+response MomentPage.items[].likes[] | object | One like on a post.
+response MomentPage.items[].likes[].createdAt | integer, required, format int64 | When the like was recorded, as Unix seconds.
+response MomentPage.items[].likes[].userId | string, required | Username of the account that liked the post.
+response MomentPage.items[].text | string, required | Post text. Empty when the post is images only.
+response MomentPage.items[].visibility | object, required | Who can see the post.
+response MomentPage.items[].visibility.mode | string, required, values friends|private|shareWith|exclude | `friends`, `private`, `shareWith` or `exclude`. Defaults to `friends`.
+response MomentPage.items[].visibility.usernames | array of string, required | Usernames for `shareWith` and `exclude`. Empty for `friends` and `private`.
+response MomentPage.nextCursor | string, nullable | Pass as `cursor` to read the next, older page. Absent on the last page.
 response NativeAccountRemoval | object | Result of removing an account.
 response NativeAccountRemoval.accountId | string, required | ID of the account that was removed.
 response NativeAccountRemoval.filesRetained | boolean, required | True when the account's local files were kept. They are always kept.
@@ -1820,6 +1891,7 @@ route DELETE /v1/accounts/{a}/custom-stickers/{id} | scope send, idempotency key
 route DELETE /v1/accounts/{a}/downloads/{id} | scope varies, response MessageDownload, sdk response MessageDownload | Cancel an in-progress message download bundle and release its ephemeral state. Scope: Needs read; bundles containing media attachments also need media.
 route DELETE /v1/accounts/{a}/groups/{id}/announcement | scope admin, idempotency key required, response NativeOperation, status 202, sdk response NativeOperation | Clear the announcement of a group.
 route DELETE /v1/accounts/{a}/groups/{room}/members | scope admin, idempotency key required, request NativeGroupMembersRequest, response NativeOperation, status 202, sdk response NativeOperation | Remove members from a group.
+route DELETE /v1/accounts/{a}/moments/{id}/likes | scope send, idempotency key required, response Moment, sdk response Moment | Remove this account's like from a Moments post.
 route DELETE /v1/accounts/{a}/operations/{id} | deprecated alias, scope varies, response NativeOperation, sdk response NativeOperation | Deprecated alias of DELETE /v1/accounts/{a}/account-operations/{id}. Ask an account operation to stop. Scope: Needs read, login, media or send to look the operation up, then its kind decides: login, logout and forget_credentials need login; media-writeback needs media; message_recall needs send; message_forward needs read and send; sync and metadata need read; every other kind needs admin.
 route DELETE /v1/accounts/{a}/sticker-packs/{id}/membership | scope send, idempotency key required, response MediaJob, status 202, sdk response MediaJob | Remove account membership and reconcile canonical pack storage asynchronously.
 route DELETE /v1/accounts/{a}/uploads/{id} | scope send, response NativeUploadRelease, sdk response NativeUploadRelease | Delete an upload you have finished with, such as the source of an added sticker. Returns `released: false` when it is already gone; an upload a pending send or preparation needs is kept (409 `upload_in_use`).
@@ -1862,6 +1934,9 @@ route GET /v1/accounts/{a}/messages/{id}/card-avatar | scope media, response ima
 route GET /v1/accounts/{a}/messages/{id}/image | scope media, query MediaQuery, response image/* | Get a saved image message at the requested quality.
 route GET /v1/accounts/{a}/messages/{id}/items/{item}/media | scope media, response NativeMediaAssets, sdk response NativeMediaAssets | List the copies of one forwarded chat-history item's image, video or file, using an item ID from the message's `chatHistory`, and whether each file is available. Other items list nothing.
 route GET /v1/accounts/{a}/messages/{id}/media | scope media, response untyped, sdk response MediaAsset | List the copies of a message's attachment and whether each file is available. A forwarded chat history answers 409 `chat_history_item_required`: its attachments belong to its items.
+route GET /v1/accounts/{a}/moment-mutations/by-idempotency-key | scope send, query MomentKeyQuery, response Moment, sdk response Moment | Read the post a Moments write returned for its idempotency key.
+route GET /v1/accounts/{a}/moments | scope read, query MomentQuery, response MomentPage, sdk response MomentPage | List Moments posts this account can see.
+route GET /v1/accounts/{a}/moments/{id} | scope read, response Moment, sdk response Moment | Read one Moments post this account can see.
 route GET /v1/accounts/{a}/operations/{id} | deprecated alias, scope varies, response NativeOperation, sdk response NativeOperation | Deprecated alias of GET /v1/accounts/{a}/account-operations/{id}. Show the state and result of an account operation: a sign-in or sign-out, sync, metadata refresh, recall, forward, contact or group change, or media writeback repair. Scope: Needs read, login, media or send to look the operation up, then its kind decides: login, logout and forget_credentials need login; media-writeback needs media; message_recall needs send; message_forward needs read and send; sync and metadata need read; every other kind needs admin.
 route GET /v1/accounts/{a}/operations/{id}/qr | deprecated alias, scope login, query QrQuery, response image/png | Deprecated alias of GET /v1/accounts/{a}/account-operations/{id}/qr. Get the current QR code of a login operation as a PNG image.
 route GET /v1/accounts/{a}/schema | scope read, response untyped | Describe the layout of the account's saved WeChat profile.
@@ -1922,6 +1997,9 @@ route POST /v1/accounts/{a}/media/lookup | scope media, request NativeMediaBatch
 route POST /v1/accounts/{a}/messages/{id}/items/{item}/media-transfers | scope media, request MediaTransferRequest, response MediaJob, status 202, sdk request MediaTransferRequest, sdk response MediaJob | Start downloading one copy of a forwarded chat-history item's image, video or file. Poll the returned job.
 route POST /v1/accounts/{a}/messages/{id}/media-transfers | scope media, request MediaTransferRequest, response untyped, status 202, sdk request MediaTransferRequest, sdk response MediaJob | Start downloading one media file of a message. Poll the returned job.
 route POST /v1/accounts/{a}/messages/{id}/recall | scope send, idempotency key required, request NativeRecallRequest, response NativeOperation, status 202, sdk response NativeOperation | Recall a message you sent, identified by its exact server ID. Poll the returned operation.
+route POST /v1/accounts/{a}/moments | scope send, idempotency key required, request PostMomentRequest, response Moment, status 201, sdk response Moment | Publish a text or image Moments post.
+route POST /v1/accounts/{a}/moments/{id}/comments | scope send, idempotency key required, request MomentCommentRequest, response Moment, status 201, sdk response Moment | Comment on a Moments post, or reply to one of its comments.
+route POST /v1/accounts/{a}/moments/{id}/likes | scope send, idempotency key required, response Moment, sdk response Moment | Like a Moments post.
 route POST /v1/accounts/{a}/projection/recover | scope admin, response untyped | Repair the account profile from records the daemon already holds. It never resends messages or starts transfers.
 route POST /v1/accounts/{a}/search/contacts | scope read, request NativeContactSearchRequest, response NativeContactSearch, sdk response NativeContactSearch | Discover a person on WeChat and return an opaque send reference.
 route POST /v1/accounts/{a}/sends | scope varies, idempotency key required, request untyped, response untyped, status 202, sdk request NativeTextSendRequest|ShareSendRequest|ContactCardSendRequest|MediaSendRequest|StickerSendRequest|GroupNoteSendRequest|PatSendRequest, sdk response NativeSendIntent|MediaJob | Send text, a share card, a contact card, staged media, a stable sticker reference, a Group Note entry or a pat. The body shape follows its kind; the same Idempotency-Key returns the original send. Scope: send, plus read when a text send quotes a message or a Group Note is sent.

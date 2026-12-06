@@ -678,6 +678,30 @@ wx messages voice status | hidden alias | Alias of wx messages voice get
 wx messages watch | - | Stream message events, optionally saving a resume cursor
 wx messages watch --after | takes <AFTER> | Start after this event cursor, such as the last one you processed. Without it, the watch resumes from --cursor-file or starts from the newest event
 wx messages watch --cursor-file | takes <CURSOR_FILE> | Save the last event cursor to this private file and resume from it next time
+wx moments | - | Read and publish Moments posts, and like or comment on one
+wx moments comment | - | Comment on a Moments post, or reply to one of its comments
+wx moments comment --idempotency-key | required, takes <IDEMPOTENCY_KEY> | Key that makes a retry return the original comment
+wx moments comment --reply-to | takes <REPLY_TO> | Comment id to reply to
+wx moments comment --text | required, takes <TEXT> | Comment text
+wx moments comment <ID> | position 1, required | Post id
+wx moments get | - | Read one Moments post
+wx moments get <ID> | position 1, required | Post id from a list or an earlier write
+wx moments like | - | Like a Moments post
+wx moments like --idempotency-key | required, takes <IDEMPOTENCY_KEY> | Key that makes a retry return the original like instead of liking again
+wx moments like <ID> | position 1, required | Post id
+wx moments list | - | List the Moments timeline, or one person's posts
+wx moments list --cursor | takes <CURSOR> | Continue from the next-page cursor of the previous result
+wx moments list --limit | takes <LIMIT> | Return at most this many posts, from 1 to 50
+wx moments list --user | takes <USER> | List this person's posts instead of the timeline
+wx moments post | - | Publish a Moments post. Provide text, images, or both
+wx moments post --idempotency-key | required, takes <IDEMPOTENCY_KEY> | Key that makes a retry return the original post instead of publishing again
+wx moments post --image | takes <IMAGES>, repeatable | Image to attach. Repeat for up to 9 JPEG, PNG or WebP files, 1 MiB each
+wx moments post --text | takes <TEXT> | Post text. Required when no image is given
+wx moments post --user | takes <USERS>, repeatable | Username for share-with or exclude. Repeat to name more than one
+wx moments post --visibility | takes <VISIBILITY>, default friends, values friends|private|share-with|exclude | Who can see the post
+wx moments unlike | - | Remove this account's like from a Moments post
+wx moments unlike --idempotency-key | required, takes <IDEMPOTENCY_KEY> | Key that makes a retry return the original unlike
+wx moments unlike <ID> | position 1, required | Post id
 wx operations | hidden alias | Alias of wx account-operations
 wx profile | hidden alias | Alias of wx profiles
 wx profiles | - | Register and read stopped local WeChat profiles

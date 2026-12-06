@@ -77,6 +77,17 @@ mod sticker_types;
 mod stickers;
 pub use quote_send::QuoteSendReference;
 pub use sticker_types::*;
+mod moments;
+mod moments_memory;
+#[cfg(test)]
+#[path = "moments_tests.rs"]
+mod moments_tests;
+mod moments_types;
+pub use moments_memory::{MemoryMoments, MomentsWire};
+pub use moments_types::{
+    Moment, MomentComment, MomentCommentRequest, MomentImage, MomentImageInput, MomentLike,
+    MomentPage, MomentQuery, MomentVisibility, MomentVisibilityMode, PostMomentRequest,
+};
 mod recall_evidence;
 mod recalls;
 mod thread_summaries;

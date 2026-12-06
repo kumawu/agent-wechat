@@ -15,6 +15,7 @@ mod calls_cli;
 mod cli_help;
 mod client_actions;
 mod media_cli;
+mod moments_cli;
 use media_cli::private_media_output;
 mod completions;
 mod config;
@@ -243,6 +244,11 @@ enum Command {
         /// Continue from the next-page cursor of the previous result.
         #[arg(long)]
         cursor: Option<String>,
+    },
+    /// Read and publish Moments posts, and like or comment on one.
+    Moments {
+        #[command(subcommand)]
+        command: moments_cli::MomentsCommand,
     },
     /// Read or send messages and retrieve their attachments.
     Messages {

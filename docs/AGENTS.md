@@ -35,6 +35,7 @@ Find the page that owns the topic and add to it.
 | Stickers for a person | `use/stickers` |
 | Contacts, friend requests, privacy | `use/contacts` |
 | Groups, members, mentions | `use/groups` |
+| Moments: timeline, posts, likes, comments | `use/moments` |
 | Voice and video calls from the CLI or app | `use/calls` |
 | Language, notifications, automatic downloads | `use/settings` |
 | Backups, upgrades, sign out or remove a profile, tokens, data location | `use/maintain` |
