@@ -560,6 +560,12 @@ response MomentPage.items[].visibility | object, required | Who can see the post
 response MomentPage.items[].visibility.mode | string, required, values friends|private|shareWith|exclude | `friends`, `private`, `shareWith` or `exclude`. Defaults to `friends`.
 response MomentPage.items[].visibility.usernames | array of string, required | Usernames for `shareWith` and `exclude`. Empty for `friends` and `private`.
 response MomentPage.nextCursor | string, nullable | Pass as `cursor` to read the next, older page. Absent on the last page.
+response MomentsProbeReport | object | What one timeline probe may report. Strings here are error codes, not posts.
+response MomentsProbeReport.elapsedMs | integer, required, min 0, format uint64 | Milliseconds from the start of the probe until this result.
+response MomentsProbeReport.error | string, nullable | A short error code. Omitted when the service accepted the read.
+response MomentsProbeReport.hasNextPage | boolean, required, nullable | Whether the page included a post id, so an older page could be requested.
+response MomentsProbeReport.objectCount | integer, required, nullable, min 0, format uint32 | Posts in the page. Null when the reply could not be read.
+response MomentsProbeReport.serviceCode | integer, required, nullable, format int32 | Service return code when the server answered. Null when the read never got that far.
 response NativeAccountRemoval | object | Result of removing an account.
 response NativeAccountRemoval.accountId | string, required | ID of the account that was removed.
 response NativeAccountRemoval.filesRetained | boolean, required | True when the account's local files were kept. They are always kept.
@@ -1974,6 +1980,7 @@ route POST /v1/accounts/{a}/contact-sync | scope read, response untyped, status 
 route POST /v1/accounts/{a}/contacts/lookup | scope read, request ContactLookupRequest, response untyped | Look up one or two contacts by ID live on WeChat, without saving the result.
 route POST /v1/accounts/{a}/contacts/{id}/refresh | scope read, response untyped, status 202, sdk response NativeOperation | Ask WeChat for the latest contact details and privacy. Poll the returned operation.
 route POST /v1/accounts/{a}/custom-stickers | scope send, idempotency key required, request AddCustomStickerRequest, response MediaJob, status 202, sdk request AddCustomStickerRequest, sdk response MediaJob | Save a prepared or received sticker asynchronously without sending a message.
+route POST /v1/accounts/{a}/dev/moments-timeline-probe | scope admin, response MomentsProbeReport | Read the Moments timeline once. Off unless the daemon was started with the probe enabled.
 route POST /v1/accounts/{a}/disconnect | scope login, response untyped | Close the connection to WeChat but keep the saved login trust.
 route POST /v1/accounts/{a}/downloads | scope varies, request MessageDownloadRequest, response MessageDownload, status 202, sdk request MessageDownloadRequest, sdk response MessageDownload | Create an ephemeral download bundle for selected messages and retrieve any missing attachments. Scope: Needs read; selecting messages with media attachments also needs media.
 route POST /v1/accounts/{a}/downloads/preview | scope varies, request MessageDownloadRequest, response MessageDownloadPreview, sdk request MessageDownloadRequest, sdk response MessageDownloadPreview | Preview files, resolved variants, fallbacks and likely size for downloading selected messages without starting transfers. Scope: Needs read; selecting messages with media attachments also needs media.

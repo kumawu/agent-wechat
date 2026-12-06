@@ -93,6 +93,7 @@ pub mod media;
 pub mod media_send;
 pub mod mmtls;
 pub mod moments;
+pub mod moments_timeline;
 mod notice;
 pub mod openim;
 pub mod pat;

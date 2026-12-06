@@ -21,6 +21,7 @@ mod completions;
 mod config;
 mod connection;
 mod daemon;
+mod dev_cli;
 mod doctor;
 mod doctor_discovery;
 mod downloads_cli;
@@ -141,6 +142,9 @@ enum Command {
         /// Stop gracefully when the process that started this daemon exits, for an app that owns it.
         #[arg(long)]
         exit_with_parent: bool,
+        /// Allow one read-only Moments timeline probe. Also set by AGENT_WECHAT_MOMENTS_PROBE=1.
+        #[arg(long)]
+        moments_probe: bool,
     },
     /// Start, restart, inspect, stop or install the local background daemon.
     Daemon {
@@ -249,6 +253,12 @@ enum Command {
     Moments {
         #[command(subcommand)]
         command: moments_cli::MomentsCommand,
+    },
+    #[command(hide = true)]
+    /// Hidden development commands.
+    Dev {
+        #[command(subcommand)]
+        command: dev_cli::DevCommand,
     },
     /// Read or send messages and retrieve their attachments.
     Messages {
@@ -1867,6 +1877,7 @@ async fn serve(
     token_stdin: bool,
     json: bool,
     parent: Option<parent_watch::ParentWatch>,
+    moments_probe: bool,
 ) -> Result<()> {
     let supplied = if token_stdin {
         if config.token_explicit {
@@ -1906,7 +1917,9 @@ async fn serve(
     } else {
         eprintln!("Daemon ready on {listen} (server ID {}).", store.server_id);
     }
-    let router = wechat_api::router(core.clone(), &token);
+    let moments_probe =
+        moments_probe || std::env::var("AGENT_WECHAT_MOMENTS_PROBE").ok().as_deref() == Some("1");
+    let router = wechat_api::router_with_probe(core.clone(), &token, moments_probe);
     let local = axum::serve(listener, router.clone())
         .with_graceful_shutdown(shutdown(core.clone(), parent));
     let serve_result: Result<()> = async {

@@ -4031,6 +4031,55 @@
           }
         ]
       },
+      "MomentsProbeReport": {
+        "description": "What one timeline probe may report. Strings here are error codes, not posts.",
+        "properties": {
+          "elapsedMs": {
+            "description": "Milliseconds from the start of the probe until this result.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error": {
+            "description": "A short error code. Omitted when the service accepted the read.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hasNextPage": {
+            "description": "Whether the page included a post id, so an older page could be requested.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "objectCount": {
+            "description": "Posts in the page. Null when the reply could not be read.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "serviceCode": {
+            "description": "Service return code when the server answered. Null when the read never got that far.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "serviceCode",
+          "objectCount",
+          "hasNextPage",
+          "elapsedMs"
+        ],
+        "type": "object"
+      },
       "MoveCustomStickerRequest": {
         "additionalProperties": false,
         "description": "Move one Saved sticker using a collection revision precondition.",
@@ -9978,6 +10027,51 @@
           {
             "$ref": "#/components/schemas/MediaJob"
           }
+        ]
+      }
+    },
+    "/v1/accounts/{a}/dev/moments-timeline-probe": {
+      "post": {
+        "operationId": "momentsTimelineProbe",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MomentsProbeReport"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Read the Moments timeline once. Off unless the daemon was started with the probe enabled.",
+        "tags": [
+          "dev"
         ]
       }
     },
@@ -16027,6 +16121,10 @@
     {
       "description": "Saved contacts and their avatars.",
       "name": "contacts"
+    },
+    {
+      "description": "Development probes. Off unless the daemon was started with one enabled.",
+      "name": "dev"
     },
     {
       "description": "The replayable event log and stream.",

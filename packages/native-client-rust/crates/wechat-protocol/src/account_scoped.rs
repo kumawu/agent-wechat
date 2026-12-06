@@ -409,6 +409,9 @@ impl AsyncAccountRequest {
         /// Send one pat. A lost reply is an uncertain outcome; never retry it.
         send_pat(chat: &str, patted: &str, client_id: &str) -> crate::pat::SendPatResponse);
     scoped!(
+        /// Read the first page of this account's Moments timeline. Counts only.
+        probe_moments_timeline() -> crate::moments_timeline::TimelinePage);
+    scoped!(
         /// Tell the server a conversation was read.
         notify_read_session(request: &crate::SessionReadNotification) -> crate::SessionReadReply);
     scoped!(

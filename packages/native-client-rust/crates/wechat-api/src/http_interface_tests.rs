@@ -88,6 +88,7 @@ payloads! {
     "PostMomentRequest" => wechat_core::PostMomentRequest,
     "MomentCommentRequest" => wechat_core::MomentCommentRequest,
     "MomentKeyQuery" => crate::moments::MomentKeyQuery,
+    "MomentsProbeReport" => wechat_core::MomentsProbeReport,
     "MessageForwardRequest" => wechat_core::MessageForwardRequest,
     "MessageDownloadRequest" => wechat_core::MessageDownloadRequest,
     "MessageDownloadPreview" => wechat_core::MessageDownloadPreview,
@@ -550,6 +551,10 @@ const TAGS: &[(&str, &str)] = &[
         "Voice and video calls. The two sockets are described in asyncapi.json.",
     ),
     ("contacts", "Saved contacts and their avatars."),
+    (
+        "dev",
+        "Development probes. Off unless the daemon was started with one enabled.",
+    ),
     ("events", "The replayable event log and stream."),
     ("groups", "Saved groups, their members and group changes."),
     ("media", "Uploads, media assets, downloads and jobs."),

@@ -1454,6 +1454,7 @@ pub(crate) const ROUTES: &[Route] = &[
         ],
         summary: "Issue a short-lived single-use ticket for opening a call WebSocket from a browser.",
     },
+    Route {method:"POST",path:"/v1/accounts/{a}/dev/moments-timeline-probe",id:"momentsTimelineProbe",tag:"dev",scope:Scope::One("admin"),idempotency:Idempotency::No,request:Body::None,query:Body::None,response:Body::Type("MomentsProbeReport"),status:200,sdk:&[],summary:"Read the Moments timeline once. Off unless the daemon was started with the probe enabled."},
     Route {method:"GET",path:"/v1/accounts/{a}/moments",id:"listMoments",tag:"moments",scope:Scope::One("read"),idempotency:Idempotency::No,request:Body::None,query:Body::Type("MomentQuery"),response:Body::Type("MomentPage"),status:200,sdk:&[("response","MomentPage")],summary:"List Moments posts this account can see."},
     Route {method:"GET",path:"/v1/accounts/{a}/moments/{id}",id:"getMoment",tag:"moments",scope:Scope::One("read"),idempotency:Idempotency::No,request:Body::None,query:Body::None,response:Body::Type("Moment"),status:200,sdk:&[("response","Moment")],summary:"Read one Moments post this account can see."},
     Route {method:"POST",path:"/v1/accounts/{a}/moments",id:"postMoment",tag:"moments",scope:Scope::One("send"),idempotency:Idempotency::Required,request:Body::Type("PostMomentRequest"),query:Body::None,response:Body::Type("Moment"),status:201,sdk:&[("response","Moment")],summary:"Publish a text or image Moments post."},

@@ -461,6 +461,8 @@ wx daemon status | - | Show the local managed daemon's state and identity
 wx daemon stop | - | Stop the owned local daemon without logging out of WeChat
 wx daemon stop --timeout | takes <TIMEOUT>, default 30 | Seconds to wait for the daemon to exit (1 to 300); it is never force-killed
 wx daemon uninstall | - | Disable and remove the installed Linux systemd user service without deleting data
+wx dev | hidden | Hidden development commands
+wx dev moments-probe | - | Read this account's Moments timeline once and print only a count
 wx events | - | Read account events or watch for new events
 wx events --after | takes <AFTER> | Start after this event cursor, such as the last one you processed. Without it, a listing shows the most recent events and --watch starts from the newest event
 wx events --watch | switch | Keep printing new events as they arrive instead of listing once
@@ -778,6 +780,7 @@ wx profiles select <NAME> | position 1, required | Profile name from wx profiles
 wx profiles use | hidden alias | Alias of wx profiles select
 wx serve | - | Run the daemon in the foreground. Use the supplied service unit for background ownership
 wx serve --exit-with-parent | switch | Stop gracefully when the process that started this daemon exits, for an app that owns it
+wx serve --moments-probe | switch | Allow one read-only Moments timeline probe. Also set by AGENT_WECHAT_MOMENTS_PROBE=1
 wx status | - | Show the selected server's health and identity
 wx stickers | - | Read Saved stickers and prepare local sticker media
 wx stickers add | - | Save a local source, a prepared result, or one received sticker

@@ -942,6 +942,8 @@ mod operations;
 
 #[path = "account_app_msg.rs"]
 mod app_msg;
+#[path = "account_moments_probe.rs"]
+mod moments_probe;
 #[path = "account_pat.rs"]
 mod pat_operations;
 

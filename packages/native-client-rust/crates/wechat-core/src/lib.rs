@@ -78,6 +78,8 @@ mod stickers;
 pub use quote_send::QuoteSendReference;
 pub use sticker_types::*;
 mod moments;
+mod moments_probe;
+pub use moments_probe::MomentsProbeReport;
 mod moments_memory;
 #[cfg(test)]
 #[path = "moments_tests.rs"]

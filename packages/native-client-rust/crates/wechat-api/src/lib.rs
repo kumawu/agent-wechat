@@ -16,6 +16,7 @@ mod http_interface_tests;
 mod http_route_table;
 mod media;
 mod moments;
+mod moments_probe;
 mod read_state;
 mod routing;
 #[cfg(test)]
@@ -105,6 +106,7 @@ struct App {
     core: Arc<Core>,
     token_hash: [u8; 32],
     call_tickets: calls::CallSocketTickets,
+    moments_probe: bool,
 }
 #[derive(Clone)]
 struct Claims {
@@ -893,10 +895,15 @@ fn call_routes() -> Router<App> {
     calls::routes()
 }
 pub fn router(core: Arc<Core>, token: &str) -> Router {
+    router_with_probe(core, token, false)
+}
+/// Same router, with the read-only Moments timeline probe enabled.
+pub fn router_with_probe(core: Arc<Core>, token: &str, moments_probe: bool) -> Router {
     let app = App {
         core,
         token_hash: Sha256::digest(token.as_bytes()).into(),
         call_tickets: calls::CallSocketTickets::default(),
+        moments_probe,
     };
     let routes = Router::new()
         .api_route("/health", get(|| async { Json(json!({"status":"ok"})) }))
@@ -954,6 +961,7 @@ pub fn router(core: Arc<Core>, token: &str) -> Router {
         .merge(groups::routes())
         .merge(contact_requests::routes())
         .merge(moments::routes())
+        .merge(moments_probe::routes())
         .merge(call_routes())
         .with_state(app.clone());
     // Resolve aliases before route matching so scope checks and vault AAD always
