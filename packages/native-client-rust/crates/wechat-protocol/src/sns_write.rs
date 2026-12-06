@@ -210,19 +210,48 @@ pub fn timeline_xml(text: &str, private: bool, images: &[(String, String)]) -> S
     xml
 }
 
+/// Client id sent with a post: 32 lowercase hex characters.
+///
+/// It is a deduplication token, not a documented fixed pattern. A duplicate is a
+/// different service code from an argument error.
+pub fn post_client_id(text: &str, private: bool, image_ids: &[&str]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut hasher = Sha256::new();
+    hasher.update(text.as_bytes());
+    hasher.update([u8::from(private)]);
+    for id in image_ids {
+        hasher.update(id.as_bytes());
+    }
+    format!("{:x}", hasher.finalize())
+        .chars()
+        .take(32)
+        .collect()
+}
+
 /// Field numbers and lengths of one post body. Byte contents are not included.
 ///
-/// Field 1 is only a length: it is built from a stand-in device, not an account.
-/// The description's element names are listed; the post text is not.
+/// Field 1 uses a stand-in device, so its length is not the signed-in account's.
+/// Its subfields are the same six the timeline request sends, and the bytes match
+/// that request. The client id length is the live length. Post text is omitted.
 pub fn preview_post(text: &str, private: bool) -> Result<serde_json::Value> {
+    let state = preview_state();
     let xml = timeline_xml(text, private, &[]);
-    let body = post_request(&preview_state(), &xml, private, "previewclient")?;
-    let fields = p::decode(&body)?;
+    let client_id = post_client_id(text, private, &[]);
+    let body = post_request(&state, &xml, private, &client_id)?;
+    let timeline = crate::sns::timeline_request(&state, 0)?;
+    let post_fields = p::decode(&body)?;
+    let timeline_fields = p::decode(&timeline)?;
+    let same_base = p::data(&post_fields, 1)? == p::data(&timeline_fields, 1)?;
     let mut out = Vec::new();
-    for field in fields {
+    for field in post_fields {
         out.push(preview_field(field.number, &field.value, true));
     }
-    Ok(serde_json::json!({ "fields": out }))
+    Ok(serde_json::json!({
+        "baseRequestMatchesTimeline": same_base,
+        "clientIdLength": client_id.len(),
+        "clientIdCharset": "lowercase-hex",
+        "fields": out,
+    }))
 }
 
 fn preview_state() -> AccountState {
@@ -259,11 +288,21 @@ fn preview_field(number: u32, value: &p::Value, top: bool) -> serde_json::Value 
         p::Value::Fixed64(_) => serde_json::json!({"number": number, "wire": "fixed64", "len": 8}),
         p::Value::Bytes(bytes) => {
             if top && number == 1 {
-                return serde_json::json!({
+                let children = p::decode(bytes).ok().map(|fields| {
+                    fields
+                        .iter()
+                        .map(|field| base_subfield(field.number, &field.value))
+                        .collect::<Vec<_>>()
+                });
+                let mut item = serde_json::json!({
                     "number": number,
                     "wire": "bytes",
                     "len": bytes.len(),
                 });
+                if let Some(fields) = children.filter(|fields| !fields.is_empty()) {
+                    item["fields"] = serde_json::Value::Array(fields);
+                }
+                return item;
             }
             if let Some(tags) = preview_tags(bytes) {
                 return serde_json::json!({
@@ -289,6 +328,22 @@ fn preview_field(number: u32, value: &p::Value, top: bool) -> serde_json::Value 
             }
             item
         }
+    }
+}
+
+fn base_subfield(number: u32, value: &p::Value) -> serde_json::Value {
+    match value {
+        p::Value::Varint(value) if number == 6 => serde_json::json!({
+            "number": number,
+            "wire": "varint",
+            "varint": value.to_string(),
+        }),
+        p::Value::Varint(_) => serde_json::json!({"number": number, "wire": "varint"}),
+        p::Value::Bytes(bytes) => {
+            serde_json::json!({"number": number, "wire": "bytes", "len": bytes.len()})
+        }
+        p::Value::Fixed32(_) => serde_json::json!({"number": number, "wire": "fixed32", "len": 4}),
+        p::Value::Fixed64(_) => serde_json::json!({"number": number, "wire": "fixed64", "len": 8}),
     }
 }
 
@@ -447,10 +502,28 @@ mod tests {
         assert!(rendered.contains("TimelineObject"));
         assert!(rendered.contains("appInfo"));
         assert!(rendered.contains("contentStyle"));
+        assert_eq!(preview["baseRequestMatchesTimeline"], true);
+        assert_eq!(preview["clientIdLength"], 32);
+        assert_eq!(preview["clientIdCharset"], "lowercase-hex");
         let first = &preview["fields"][0];
         assert_eq!(first["number"], 1);
-        assert!(first.get("fields").is_none());
         assert!(first.get("tags").is_none());
+        let base_numbers: Vec<u64> = first["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|field| field["number"].as_u64().unwrap())
+            .collect();
+        assert_eq!(base_numbers, vec![1, 2, 3, 4, 5, 6]);
+        assert_eq!(first["fields"][5]["varint"], "0");
+        assert!(first["fields"][1].get("varint").is_none());
+        let client = preview["fields"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|field| field["number"] == 7)
+            .unwrap();
+        assert_eq!(client["len"], 32);
         let friends = post_request(&state(), &xml, false, "client1").unwrap();
         assert_eq!(p::scalar(&p::decode(&friends).unwrap(), 5).unwrap(), 0);
     }

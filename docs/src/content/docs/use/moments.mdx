@@ -47,7 +47,7 @@ A non-zero service code, a reply this build cannot read, or a transport failure 
 
 `wx dev moments-shape` prints the field numbers and lengths of one read, including a later page (`--cursor`) or one post (`--post`). It does not print text, names or addresses. The daemon must be started with `--moments-probe` or `AGENT_WECHAT_MOMENTS_PROBE=1`. The command is hidden and does nothing unless that switch is on.
 
-`wx dev moments-post-preview --text "..." --visibility private` prints the post body that would be sent: field numbers, lengths, and XML element names. It does not open a connection and does not print the text. Field 1 is only a length from a stand-in device, not the signed-in account.
+`wx dev moments-post-preview --text "..." --visibility private` prints the post body that would be sent: field numbers, lengths, and XML element names. It does not open a connection and does not print the text. Field 1 is a stand-in device, so its byte length is not the signed-in account's; `baseRequestMatchesTimeline` is true when those bytes are the same as a timeline read, and the client id length is the 32 lowercase hex characters the live post sends.
 
 ## Publish a post
 

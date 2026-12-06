@@ -4,7 +4,6 @@ use super::moments_live::to_moment;
 use super::moments_types::{Moment, MomentImageBytes, MomentVisibility, MomentVisibilityMode};
 use crate::Core;
 use anyhow::{Context, Result};
-use sha2::{Digest, Sha256};
 use std::time::{SystemTime, UNIX_EPOCH};
 use wechat_error::codes;
 use wechat_protocol::sns::{
@@ -39,7 +38,8 @@ impl Core {
             })
             .collect();
         let xml = timeline_xml(text, private, &pairs);
-        let client_id = post_client_id(text, private, images);
+        let image_ids: Vec<&str> = images.iter().map(|image| image.sha256.as_str()).collect();
+        let client_id = wechat_protocol::sns::post_client_id(text, private, &image_ids);
         let mut state = self.account_state(account).context(codes::AUTH_REQUIRED)?;
         let post = self.native_request(account, &mut state, async move |request| {
             request.post_moments(&xml, private, &client_id).await
@@ -126,19 +126,6 @@ impl Core {
         self.get_moment_live(account, id)
             .map_err(|_| anyhow::anyhow!(codes::MOMENT_NEEDS_REVIEW))
     }
-}
-
-fn post_client_id(text: &str, private: bool, images: &[MomentImageBytes]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(text.as_bytes());
-    hasher.update([u8::from(private)]);
-    for image in images {
-        hasher.update(image.sha256.as_bytes());
-    }
-    format!("{:x}", hasher.finalize())
-        .chars()
-        .take(32)
-        .collect()
 }
 
 fn unix_now() -> u32 {
