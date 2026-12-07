@@ -1452,7 +1452,7 @@
     "hidden": "已隐藏",
     "confirm": "确认发送",
     "cancel": "取消",
-    "confirmPublish": "发布这条朋友圈？",
+    "confirmPublish": "发布这条仅自己可见的朋友圈（{{count}} 张图）？",
     "confirmLike": "给这条朋友圈点赞？",
     "confirmComment": "发送这条朋友圈评论？",
     "live": "视频号直播",

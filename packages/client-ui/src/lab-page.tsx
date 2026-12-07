@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { NativeApiError, type NativeWeChatClient } from "@agent-wechat/shared";
 import { t } from "./i18n.ts";
+import { moveDraftImage, readDraftImages, type DraftImage } from "./lab-images.ts";
 import { readMoments, readProbe, readSquare, type MomentView, type ProbeView, type SquareRow } from "./lab-view.ts";
 
 type Confirm = { prompt: string; run: () => Promise<void> };
@@ -25,6 +26,7 @@ export function LabPage({ client, account }: { client: NativeWeChatClient; accou
   const [moments, setMoments] = useState<MomentView[]>([]);
   const [detailId, setDetailId] = useState<string | null>(null);
   const [postText, setPostText] = useState("");
+  const [postImages, setPostImages] = useState<DraftImage[]>([]);
   const [commentText, setCommentText] = useState("");
   const [square, setSquare] = useState<SquareRow[]>([]);
   const [picked, setPicked] = useState<number | null>(null);
@@ -125,18 +127,37 @@ export function LabPage({ client, account }: { client: NativeWeChatClient; accou
             {busy ? t("lab.loading") : t("lab.refresh")}
           </button>
           <input value={postText} onChange={(event) => setPostText(event.target.value)} placeholder={t("lab.postPlaceholder")} maxLength={2000} />
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            multiple
+            aria-label={t("lab.addImages")}
+            disabled={busy || postImages.length >= 9}
+            onChange={(event) => {
+              const files = event.target.files;
+              event.target.value = "";
+              if (!files?.length) return;
+              void run(async () => {
+                const { images, rejected } = await readDraftImages(files, postImages.length);
+                setPostImages((current) => [...current, ...images].slice(0, 9));
+                if (rejected) setNote(t("lab.imageRejected", { count: rejected }));
+              });
+            }}
+          />
           <button
             type="button"
-            disabled={!writes || busy || !postText.trim()}
+            disabled={!writes || busy || (!postText.trim() && postImages.length === 0)}
             onClick={() =>
-              ask(t("lab.confirmPublish"), async () => {
+              ask(t("lab.confirmPublish", { count: postImages.length }), async () => {
                 const text = postText.trim();
+                const images = postImages.map((image) => ({ contentType: image.contentType, dataBase64: image.dataBase64 }));
                 await readJson(client, accountPath(account, "moments"), {
                   method: "POST",
                   headers: { "Idempotency-Key": crypto.randomUUID() },
-                  body: JSON.stringify({ text, images: [], visibility: { mode: "friends", usernames: [] } }),
+                  body: JSON.stringify({ text, images, visibility: { mode: "private", usernames: [] } }),
                 });
                 setPostText("");
+                setPostImages([]);
                 await loadMoments();
               })
             }
@@ -144,6 +165,24 @@ export function LabPage({ client, account }: { client: NativeWeChatClient; accou
             {t("lab.publish")}
           </button>
         </div>
+        {postImages.length > 0 && (
+          <ol className="lab-list">
+            {postImages.map((image, index) => (
+              <li key={image.key} className="lab-actions">
+                <span>{t("lab.imageItem", { index: index + 1, type: image.contentType, bytes: image.byteLength })}</span>
+                <button type="button" disabled={index === 0} onClick={() => setPostImages((current) => moveDraftImage(current, index, -1))}>
+                  {t("lab.moveUp")}
+                </button>
+                <button type="button" disabled={index === postImages.length - 1} onClick={() => setPostImages((current) => moveDraftImage(current, index, 1))}>
+                  {t("lab.moveDown")}
+                </button>
+                <button type="button" onClick={() => setPostImages((current) => current.filter((item) => item.key !== image.key))}>
+                  {t("lab.removeImage")}
+                </button>
+              </li>
+            ))}
+          </ol>
+        )}
         {moments.length === 0 ? (
           <p className="lab-note">{t("lab.empty")}</p>
         ) : (
