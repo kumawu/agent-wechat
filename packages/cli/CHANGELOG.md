@@ -1,5 +1,11 @@
 # @agent-wechat/cli
 
+## 4.0.0-kumawu.1
+
+### Patch Changes
+
+- Test build for Moments and Channels live. The desktop app is AgentWechatKumawu so it can be installed beside AgentWechat. The WeChat device type stays UnifiedPCLinux.
+
 ## 4.0.0
 
 ### Major Changes

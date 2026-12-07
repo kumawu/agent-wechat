@@ -12,7 +12,7 @@ action = sys.argv[1]
 if action not in ("close", "state"):
     raise ValueError("Unknown window action")
 info = subprocess.check_output(
-    ["xwininfo", "-name", "AgentWechat"], env={**os.environ, "LC_ALL": "C"}, text=True
+    ["xwininfo", "-name", "AgentWechatKumawu"], env={**os.environ, "LC_ALL": "C"}, text=True
 )
 window = int(re.search(r"Window id: (0x[0-9a-fA-F]+)", info).group(1), 16)
 if action == "close":

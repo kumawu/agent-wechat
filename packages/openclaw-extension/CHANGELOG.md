@@ -1,5 +1,11 @@
 # @agent-wechat/wechat
 
+## 4.0.0-kumawu.1
+
+### Patch Changes
+
+- Share the test-build version with the CLI and desktop app. OpenClaw behavior is unchanged.
+
 ## 4.0.0
 
 ### Patch Changes

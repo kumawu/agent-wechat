@@ -1,5 +1,11 @@
 # @agent-wechat/desktop
 
+## 4.0.0-kumawu.1
+
+### Patch Changes
+
+- Add a Test features page for Moments and Channels live. Writes stay off until they are allowed and confirmed. Live comments are not sent, and gifts are not offered. The macOS app is AgentWechatKumawu.
+
 ## 4.0.0
 
 ### Minor Changes
