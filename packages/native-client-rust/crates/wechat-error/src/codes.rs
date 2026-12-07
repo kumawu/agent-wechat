@@ -45,6 +45,7 @@ codes! {
     CANCELLED = "cancelled",
     CDN_404_ORIGINAL_UNAVAILABLE = "cdn_404_original_unavailable",
     CHANNELS_LIVE_BAD_REQUEST = "channels_live_bad_request",
+    CHANNELS_LIVE_CALL_FAILED = "channels_live_call_failed",
     CHANNELS_LIVE_COOKIES_REQUIRED = "channels_live_cookies_required",
     CHANNELS_LIVE_COUNT_REJECTED = "channels_live_count_rejected",
     CHANNELS_LIVE_INTERVAL = "channels_live_interval",

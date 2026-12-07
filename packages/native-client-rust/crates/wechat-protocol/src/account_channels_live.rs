@@ -1,6 +1,8 @@
 //! One Channels live probe request on the account client.
 use super::super::channels;
-use super::super::channels_live::{transfer_report, ChannelsLiveCall, ChannelsLiveReply};
+use super::super::channels_live::{
+    transfer_report, ChannelsLiveCall, ChannelsLiveMarked, ChannelsLiveReply,
+};
 use anyhow::Result;
 use std::borrow::Cow;
 
@@ -77,14 +79,28 @@ impl super::super::NativeClient {
                     .account_single_rpc(
                         move |state| {
                             let mut body =
-                                channels::transfer_request(state, &ticket, &page, route, &json)?;
+                                channels::transfer_request(state, &ticket, &page, route, &json)
+                                    .map_err(|error| {
+                                        error.context(ChannelsLiveMarked {
+                                            stage: "build",
+                                            payload_bytes: None,
+                                        })
+                                    })?;
                             Ok((
                                 channels::TRANSFER_CGI,
                                 Cow::Borrowed(channels::TRANSFER_PATH),
                                 std::mem::take(&mut *body),
                             ))
                         },
-                        |_, raw| transfer_report(&raw),
+                        |_, raw| {
+                            let payload_bytes = u32::try_from(raw.len()).ok();
+                            transfer_report(&raw).map_err(|error| {
+                                error.context(ChannelsLiveMarked {
+                                    stage: "json",
+                                    payload_bytes,
+                                })
+                            })
+                        },
                     )
                     .await?;
                 Ok(ChannelsLiveReply::Transfer(reply))

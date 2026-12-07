@@ -12,6 +12,12 @@ use std::fmt;
 use std::time::Duration;
 use zeroize::Zeroizing;
 
+#[path = "channels_live_shape.rs"]
+mod shape;
+pub use shape::{
+    channels_live_failure, ChannelsLiveFailure, ChannelsLiveMarked, ChannelsLiveSchemaKey,
+};
+
 /// One Channels H5 transfer route.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FinderRoute {
@@ -173,6 +179,8 @@ pub struct ChannelsLiveTransfer {
     /// Inner transfer status.
     pub transfer_status: i32,
     json: Zeroizing<Vec<u8>>,
+    /// Transfer fields other than the status and the JSON body. Lengths only.
+    pub wire: Vec<ChannelsLiveSchemaKey>,
 }
 
 impl fmt::Debug for ChannelsLiveTransfer {
@@ -198,6 +206,7 @@ impl ChannelsLiveTransfer {
             base_ret,
             transfer_status,
             json: Zeroizing::new(json.to_vec()),
+            wire: Vec::new(),
         }
     }
 }
@@ -223,6 +232,9 @@ pub struct ChannelsLiveMaterial {
     live_cookies: Zeroizing<String>,
     stream_url: Zeroizing<String>,
     flags: ChannelsLiveFlags,
+    live_status: Option<i64>,
+    scheme: Option<&'static str>,
+    qualities: Option<u32>,
 }
 
 impl fmt::Debug for ChannelsLiveMaterial {
@@ -244,9 +256,16 @@ impl ChannelsLiveMaterial {
             live_cookies: Zeroizing::new(String::new()),
             stream_url: Zeroizing::new(String::new()),
             flags: ChannelsLiveFlags::default(),
+            live_status: None,
+            scheme: None,
+            qualities: None,
         };
         if let Ok(value) = serde_json::from_slice::<Value>(bytes) {
             walk_material(&value, &mut material);
+            material.live_status = shape::live_status_at(&value);
+            let (scheme, qualities) = shape::stream_facts(&value);
+            material.scheme = scheme;
+            material.qualities = qualities;
         }
         material.flags.has_live_info = material.flags.has_live_info || !material.live_id.is_empty();
         material.flags.has_live_cookies = !material.live_cookies.is_empty();
@@ -270,6 +289,18 @@ impl ChannelsLiveMaterial {
     /// Stream address, or empty.
     pub fn stream_url(&self) -> &str {
         &self.stream_url
+    }
+    /// Numeric `live_status` from the reply. The number is the published enum.
+    pub fn live_status(&self) -> Option<i64> {
+        self.live_status
+    }
+    /// `https`, `http`, or `other` when a stream address was present.
+    pub fn stream_scheme(&self) -> Option<&'static str> {
+        self.scheme
+    }
+    /// Entries in `live_sdk_info.sdk_params.channel_params_desc`, when that list was present.
+    pub fn stream_qualities(&self) -> Option<u32> {
+        self.qualities
     }
 }
 
@@ -324,6 +355,7 @@ pub struct ChannelsSquareHit {
     object_id: Option<u64>,
     nonce: Zeroizing<String>,
     finder_username: Zeroizing<String>,
+    live_status: Option<i64>,
 }
 
 impl fmt::Debug for ChannelsSquareHit {
@@ -349,6 +381,10 @@ impl ChannelsSquareHit {
     pub fn finder_username(&self) -> &str {
         &self.finder_username
     }
+    /// Numeric `live_status` for this object.
+    pub fn live_status(&self) -> Option<i64> {
+        self.live_status
+    }
 }
 
 /// Counts from a live-square reply, plus the cached hits.
@@ -357,6 +393,8 @@ pub struct ChannelsSquareSummary {
     pub object_count: u64,
     /// How many of those have live info.
     pub live_info_count: u64,
+    /// Numeric live status for each object, in list order.
+    pub live_statuses: Vec<Option<i64>>,
     hits: Vec<ChannelsSquareHit>,
 }
 
@@ -383,6 +421,7 @@ pub fn square_summary(bytes: &[u8]) -> ChannelsSquareSummary {
         return ChannelsSquareSummary {
             object_count: 0,
             live_info_count: 0,
+            live_statuses: Vec::new(),
             hits: Vec::new(),
         };
     };
@@ -395,9 +434,11 @@ pub fn square_summary(bytes: &[u8]) -> ChannelsSquareSummary {
         }
         hits.push(square_hit(object));
     }
+    let live_statuses = hits.iter().map(|hit| hit.live_status()).collect();
     ChannelsSquareSummary {
         object_count: hits.len() as u64,
         live_info_count,
+        live_statuses,
         hits,
     }
 }
@@ -437,6 +478,7 @@ fn square_hit(object: &Value) -> ChannelsSquareHit {
         object_id,
         nonce: Zeroizing::new(nonce),
         finder_username: Zeroizing::new(finder_username),
+        live_status: shape::live_status_at(object),
     }
 }
 
@@ -451,8 +493,9 @@ fn canonical_u64(text: &str) -> Option<u64> {
 }
 
 /// Paths and JSON types. Arrays contribute their first element only.
-/// Depth stops at 8 and the list stops at 300. Values are not copied.
-pub fn json_key_schema(bytes: &[u8]) -> Vec<(String, &'static str)> {
+/// Depth stops at 8 and the list stops at 300. A base64 string is typed
+/// `base64` with its text length. Values are not copied.
+pub fn json_key_schema(bytes: &[u8]) -> Vec<ChannelsLiveSchemaKey> {
     let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
         return Vec::new();
     };
@@ -461,7 +504,7 @@ pub fn json_key_schema(bytes: &[u8]) -> Vec<(String, &'static str)> {
     out
 }
 
-fn walk_schema(value: &Value, path: String, depth: usize, out: &mut Vec<(String, &'static str)>) {
+fn walk_schema(value: &Value, path: String, depth: usize, out: &mut Vec<ChannelsLiveSchemaKey>) {
     if out.len() >= SCHEMA_CAP {
         return;
     }
@@ -469,7 +512,7 @@ fn walk_schema(value: &Value, path: String, depth: usize, out: &mut Vec<(String,
         if depth > SCHEMA_DEPTH {
             return;
         }
-        out.push((path.clone(), json_type(value)));
+        out.push(shape::schema_key(path.clone(), value));
         if depth == SCHEMA_DEPTH {
             return;
         }
@@ -494,17 +537,6 @@ fn walk_schema(value: &Value, path: String, depth: usize, out: &mut Vec<(String,
             }
         }
         _ => {}
-    }
-}
-
-fn json_type(value: &Value) -> &'static str {
-    match value {
-        Value::Object(_) => "object",
-        Value::Array(_) => "array",
-        Value::String(_) => "string",
-        Value::Number(_) => "number",
-        Value::Bool(_) => "boolean",
-        Value::Null => "null",
     }
 }
 
@@ -633,6 +665,10 @@ pub(super) fn transfer_report(bytes: &[u8]) -> Result<ChannelsLiveTransfer> {
     let fields = p::decode(bytes)?;
     let base_ret = p::base_code(&fields).unwrap_or(0);
     let inner = channels::bytes_field(&fields, 2).and_then(|raw| p::decode(raw).ok());
+    let wire = inner
+        .as_ref()
+        .map(|fields| shape::wire_keys(fields))
+        .unwrap_or_default();
     let (transfer_status, json) = if let Some(inner) = inner.as_ref() {
         let status = inner
             .iter()
@@ -654,6 +690,7 @@ pub(super) fn transfer_report(bytes: &[u8]) -> Result<ChannelsLiveTransfer> {
         base_ret,
         transfer_status,
         json: Zeroizing::new(json),
+        wire,
     })
 }
 
@@ -840,16 +877,14 @@ mod tests {
         assert!(!rendered.contains("SENTINEL_"));
         assert!(schema
             .iter()
-            .any(|(path, ty)| path == "a" && *ty == "array"));
+            .any(|key| key.path == "a" && key.key_type == "array"));
         assert!(schema
             .iter()
-            .any(|(path, ty)| path == "a[0]" && *ty == "string"));
-        assert!(!schema.iter().any(|(path, _)| path.contains("SENTINEL_B")));
+            .any(|key| key.path == "a[0]" && key.key_type == "string"));
+        assert!(!schema.iter().any(|key| key.path.contains("SENTINEL_B")));
         let deep = json_key_schema(&serde_json::to_vec(&nest(0)).unwrap());
-        assert!(deep
-            .iter()
-            .any(|(path, _)| path == "k0.k1.k2.k3.k4.k5.k6.k7"));
-        assert!(!deep.iter().any(|(path, _)| path.contains("k8")));
+        assert!(deep.iter().any(|key| key.path == "k0.k1.k2.k3.k4.k5.k6.k7"));
+        assert!(!deep.iter().any(|key| key.path.contains("k8")));
         let wide: serde_json::Map<String, Value> = (0..400)
             .map(|n| (format!("f{n}"), Value::from(n)))
             .collect();

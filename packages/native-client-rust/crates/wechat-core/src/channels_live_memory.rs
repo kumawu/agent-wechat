@@ -54,6 +54,9 @@ pub(super) struct CachedLive {
     pub object_id: Option<u64>,
     pub nonce: Zeroizing<String>,
     pub finder_username: Zeroizing<String>,
+    pub live_status: Option<i64>,
+    pub stream_scheme: Option<String>,
+    pub stream_qualities: Option<u32>,
 }
 
 fn memory() -> &'static Mutex<Memory> {
@@ -229,6 +232,9 @@ pub(super) fn store_square(
             object_id: hit.object_id(),
             nonce: Zeroizing::new(hit.nonce().to_owned()),
             finder_username: Zeroizing::new(hit.finder_username().to_owned()),
+            live_status: hit.live_status(),
+            stream_scheme: None,
+            stream_qualities: None,
         })
         .collect();
     note_use(slot, now);
@@ -250,6 +256,41 @@ pub(super) fn home_was_rejected(slot: &Slot, object_id: u64) -> bool {
 
 pub(super) fn reject_home(slot: &mut Slot, object_id: u64) {
     slot.home_rejected.insert(object_id, ());
+}
+
+pub(super) fn note_stream(
+    slot: &mut Slot,
+    object_id: Option<u64>,
+    scheme: Option<&str>,
+    qualities: Option<u32>,
+    status: Option<i64>,
+    now: Instant,
+) {
+    let Some(object_id) = object_id else {
+        return;
+    };
+    let Some(index) = slot
+        .square
+        .iter()
+        .position(|hit| hit.object_id == Some(object_id))
+    else {
+        return;
+    };
+    {
+        let hit = &mut slot.square[index];
+        if let Some(scheme) = scheme {
+            hit.stream_scheme = Some(scheme.to_owned());
+        }
+        if let Some(qualities) = qualities {
+            hit.stream_qualities = Some(qualities);
+        }
+        if let Some(status) = status {
+            hit.live_status = Some(status);
+        }
+    }
+    if let Some(span) = slot.secrets.as_mut() {
+        span.used = now;
+    }
 }
 
 pub(super) fn record_write(slot: &mut Slot, day: i32) {
@@ -314,6 +355,9 @@ pub(super) fn testing_expire_secrets(generation: &str, account: &str) {
         object_id: Some(1),
         nonce: Zeroizing::new("1_SENTINEL".into()),
         finder_username: Zeroizing::new("SENTINEL_USER".into()),
+        live_status: None,
+        stream_scheme: None,
+        stream_qualities: None,
     });
     slot.cookies_from_join = true;
     slot.live_cookies = Some(Zeroizing::new("SENTINEL_COOKIES".into()));
@@ -349,12 +393,25 @@ pub(super) fn testing_seed_span(generation: &str, account: &str, born: Instant, 
         object_id: Some(9),
         nonce: Zeroizing::new("8_x".into()),
         finder_username: Zeroizing::new("anchor".into()),
+        live_status: Some(2),
+        stream_scheme: None,
+        stream_qualities: None,
     });
     slot.ticket = Some(HeldTicket {
         ticket: ChannelsTicket::for_tests(b"ticket"),
         expires_at: Some(born + Duration::from_secs(7200)),
     });
     slot.home_page = Some(ChannelsPage::for_tests(b"home-page"));
+}
+
+#[cfg(test)]
+pub(super) fn testing_set_stream(generation: &str, account: &str, scheme: &str, qualities: u32) {
+    let mut guard = memory().lock().unwrap();
+    let slot = guard.slots.entry(key(generation, account)).or_default();
+    if let Some(hit) = slot.square.first_mut() {
+        hit.stream_scheme = Some(scheme.to_owned());
+        hit.stream_qualities = Some(qualities);
+    }
 }
 
 #[cfg(test)]

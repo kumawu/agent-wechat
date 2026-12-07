@@ -2,8 +2,8 @@
 mod account_lock;
 mod channels_live;
 pub use channels_live::{
-    ChannelsLiveFlagsReport, ChannelsLiveKey, ChannelsLiveKeysMissing, ChannelsLiveProbeReport,
-    ChannelsLiveProbeRequest,
+    ChannelsLiveCallFailed, ChannelsLiveFlagsReport, ChannelsLiveKey, ChannelsLiveKeysMissing,
+    ChannelsLiveNotReady, ChannelsLiveProbeReport, ChannelsLiveProbeRequest,
 };
 mod account_network;
 pub mod app_subtypes;

@@ -292,6 +292,84 @@ fn square_rows_slide_for_five_minutes_and_stop_at_fifteen() {
 }
 
 #[test]
+fn live_msg_without_cookies_does_not_send() {
+    let (_tmp, core, count) = fixture();
+    memory::testing_seed_span(
+        &core.ownership_generation,
+        "one",
+        Instant::now(),
+        Instant::now(),
+    );
+    let error = core
+        .channels_live_probe(
+            "one",
+            ChannelsLiveProbeRequest {
+                kind: "live-msg".into(),
+                chat_id: None,
+                message_id: None,
+                allow_join: false,
+                allow_write: false,
+                text: None,
+                count: None,
+                from_square: Some(0),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        codes::CHANNELS_LIVE_COOKIES_REQUIRED.as_str()
+    );
+    assert_eq!(count.0.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn live_stream_from_square_reports_scheme_and_qualities_only() {
+    let (_tmp, core, count) = fixture();
+    let generation = core.ownership_generation.clone();
+    memory::testing_seed_span(&generation, "one", Instant::now(), Instant::now());
+    let missing = core
+        .channels_live_probe(
+            "one",
+            ChannelsLiveProbeRequest {
+                kind: "live-stream".into(),
+                chat_id: None,
+                message_id: None,
+                allow_join: false,
+                allow_write: false,
+                text: None,
+                count: None,
+                from_square: Some(0),
+            },
+        )
+        .unwrap_err();
+    let gap = missing.downcast_ref::<ChannelsLiveNotReady>().unwrap();
+    assert_eq!(gap.fetched, "none");
+    assert_eq!(gap.next, "live-info");
+    memory::testing_set_stream(&generation, "one", "https", 2);
+    let report = core
+        .channels_live_probe(
+            "one",
+            ChannelsLiveProbeRequest {
+                kind: "live-stream".into(),
+                chat_id: None,
+                message_id: None,
+                allow_join: false,
+                allow_write: false,
+                text: None,
+                count: None,
+                from_square: Some(0),
+            },
+        )
+        .unwrap();
+    assert_eq!(report.stream_scheme.as_deref(), Some("https"));
+    assert_eq!(report.stream_qualities, Some(2));
+    assert_eq!(report.live_status, Some(2));
+    assert!(report.base_ret.is_none());
+    assert!(!format!("{report:?}").contains("://"));
+    assert_eq!(count.0.load(Ordering::SeqCst), 0);
+}
+
+#[test]
 fn a_square_entry_reuses_the_home_page_until_that_transfer_is_rejected() {
     let (_tmp, core, _) = fixture();
     let generation = core.ownership_generation.clone();

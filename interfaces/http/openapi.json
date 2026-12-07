@@ -1071,12 +1071,21 @@
       "ChannelsLiveKey": {
         "description": "One JSON path and its type. Values are not included.",
         "properties": {
+          "byteLength": {
+            "description": "Length of base64 text or raw bytes. Omitted for other types.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "path": {
             "description": "Path such as `object.live_info`.",
             "type": "string"
           },
           "type": {
-            "description": "JSON type: object, array, string, number, boolean, or null.",
+            "description": "JSON type, or `base64` / `bytes` for a field whose value is not printed.",
             "type": "string"
           }
         },
@@ -1145,6 +1154,28 @@
               "null"
             ]
           },
+          "liveStatus": {
+            "description": "Numeric live status from this reply. The number is the published enum.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "liveStatuses": {
+            "description": "Live status of each live-square object, in list order.",
+            "items": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "objectCount": {
             "description": "Objects in a live-square reply.",
             "format": "uint64",
@@ -1161,6 +1192,22 @@
           "scope": {
             "description": "H5 scope for this route.",
             "type": "string"
+          },
+          "streamQualities": {
+            "description": "Qualities named by `live_sdk_info.sdk_params`.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "streamScheme": {
+            "description": "`https`, `http`, or `other`. The address itself is not returned.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "transferStatus": {
             "description": "Inner transfer status. Null when this call sent no transfer.",

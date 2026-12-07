@@ -99,6 +99,11 @@ pub(super) const RECORDED: &[(ErrorCode, u16, &str)] = &[
         "channels_live_bad_request",
     ),
     (
+        codes::CHANNELS_LIVE_CALL_FAILED,
+        502,
+        "channels_live_call_failed",
+    ),
+    (
         codes::CHANNELS_LIVE_COOKIES_REQUIRED,
         409,
         "channels_live_cookies_required",

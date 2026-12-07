@@ -162,6 +162,18 @@ impl std::fmt::Display for ServiceRejected {
 
 impl std::error::Error for ServiceRejected {}
 
+/// HTTP status from the native short link. The message matches the text it replaced.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShortlinkHttpStatus(pub u16);
+
+impl std::fmt::Display for ShortlinkHttpStatus {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Native shortlink HTTP status {}", self.0)
+    }
+}
+
+impl std::error::Error for ShortlinkHttpStatus {}
+
 /// True when the error shows that the service no longer accepts the account's
 /// session: a [`ServiceRejected`] for which
 /// [`ServiceRejected::is_session_rejected`] holds, or an

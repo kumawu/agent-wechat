@@ -58,9 +58,12 @@ pub struct ChannelsLiveProbeRequest {
 pub struct ChannelsLiveKey {
     /// Path such as `object.live_info`.
     pub path: String,
-    /// JSON type: object, array, string, number, boolean, or null.
+    /// JSON type, or `base64` / `bytes` for a field whose value is not printed.
     #[serde(rename = "type")]
     pub key_type: String,
+    /// Length of base64 text or raw bytes. Omitted for other types.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub byte_length: Option<u32>,
 }
 
 /// Bool flags. No ids, names, cookies, or addresses.
@@ -110,6 +113,18 @@ pub struct ChannelsLiveProbeReport {
     /// How many of those objects have live info.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_info_count: Option<u64>,
+    /// Numeric live status from this reply. The number is the published enum.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_status: Option<i64>,
+    /// Live status of each live-square object, in list order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_statuses: Option<Vec<Option<i64>>>,
+    /// `https`, `http`, or `other`. The address itself is not returned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_scheme: Option<String>,
+    /// Qualities named by `live_sdk_info.sdk_params`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stream_qualities: Option<u32>,
 }
 
 /// A live comment was not sent. Names only: evidenced keys, then the ones still missing.
@@ -128,6 +143,11 @@ impl fmt::Display for ChannelsLiveKeysMissing {
 }
 
 impl std::error::Error for ChannelsLiveKeysMissing {}
+
+#[path = "channels_live_outcome.rs"]
+mod outcome;
+use outcome::{empty_report, report_from};
+pub use outcome::{ChannelsLiveCallFailed, ChannelsLiveNotReady};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -209,8 +229,17 @@ impl Core {
             bail!(codes::CHANNELS_LIVE_JOIN_REFUSED);
         }
         if kind == Kind::LiveStream {
+            if let Some(index) = request.from_square {
+                return self.stream_from_square(account, index);
+            }
             let card = self.read_required(account, &request)?;
             return self.stream_report(account, &card);
+        }
+        // connect.js getLiveMsg returns without a request when liveCookies is empty
+        // (char 217457). joinLive stores u.liveCookies (char 212108), which is
+        // live_cookies after hump2Underline (vsir.js char 269708).
+        if kind == Kind::LiveMsg && join_cookies(self, account, kind).is_empty() {
+            bail!(codes::CHANNELS_LIVE_COOKIES_REQUIRED);
         }
         let plan = self.plan(account, &request, kind)?;
         self.one_request(account, kind, plan)
@@ -381,14 +410,22 @@ impl Core {
                     memory::set_ticket(slot, ticket, now);
                     Ok(())
                 })?;
-                bail!(codes::CHANNELS_LIVE_NOT_READY);
+                Err(ChannelsLiveNotReady {
+                    fetched: "ticket",
+                    next: "page",
+                }
+                .into())
             }
             ChannelsLiveReply::Page(page) => {
                 memory::with_slot(&self.ownership_generation, account, now, |slot| {
                     memory::set_page(slot, &plan.target, page, now);
                     Ok(())
                 })?;
-                bail!(codes::CHANNELS_LIVE_NOT_READY);
+                Err(ChannelsLiveNotReady {
+                    fetched: "page",
+                    next: "transfer",
+                }
+                .into())
             }
             ChannelsLiveReply::Transfer(transfer) => {
                 self.finish(account, kind, &plan, &transfer, names)
@@ -399,7 +436,19 @@ impl Core {
     fn send(&self, account: &str, call: ChannelsLiveCall) -> Result<ChannelsLiveReply> {
         let mut state = self.account_state(account)?;
         let upstream = self.account_upstream(account)?;
-        let reply = upstream.channels_live_call(&mut state, call)?;
+        let reply =
+            upstream
+                .channels_live_call(&mut state, call)
+                .map_err(|error| -> anyhow::Error {
+                    let failure = wechat_protocol::channels_live_failure(&error);
+                    ChannelsLiveCallFailed {
+                        stage: failure.stage,
+                        http_status: failure.http_status,
+                        cgi_ret: failure.cgi_ret,
+                        payload_bytes: failure.payload_bytes,
+                    }
+                    .into()
+                })?;
         self.save_state(account, &state)?;
         Ok(reply)
     }
@@ -433,25 +482,63 @@ impl Core {
             if plan.like {
                 memory::record_write(slot, memory::today());
             }
+            memory::note_stream(
+                slot,
+                plan.object_id,
+                material.stream_scheme(),
+                material.stream_qualities(),
+                material.live_status(),
+                now,
+            );
             Ok(())
         })?;
         let mut report = report_from(kind, plan.route, &material, names);
         report.base_ret = Some(transfer.base_ret);
         report.transfer_status = Some(transfer.transfer_status);
         report.json_ret = wechat_protocol::json_business_ret(json);
+        report.live_status = material.live_status();
+        report.stream_scheme = material.stream_scheme().map(str::to_owned);
+        report.stream_qualities = material.stream_qualities();
         report.keys = wechat_protocol::json_key_schema(json)
             .into_iter()
-            .map(|(path, key_type)| ChannelsLiveKey {
-                path,
-                key_type: key_type.to_owned(),
+            .chain(transfer.wire.iter().cloned())
+            .map(|key| ChannelsLiveKey {
+                path: key.path,
+                key_type: key.key_type.to_owned(),
+                byte_length: key.byte_length,
             })
             .collect();
         if plan.square {
             report.object_count = Some(summary.object_count);
             report.live_info_count = Some(summary.live_info_count);
+            report.live_statuses = Some(summary.live_statuses.clone());
             report.flags.has_live_info = summary.live_info_count > 0;
         }
         Ok(report)
+    }
+
+    fn stream_from_square(&self, account: &str, index: u32) -> Result<ChannelsLiveProbeReport> {
+        let now = Instant::now();
+        memory::with_slot(&self.ownership_generation, account, now, |slot| {
+            let hit = memory::square(slot, index, now)?.clone();
+            if hit.stream_scheme.is_none() && hit.stream_qualities.is_none() {
+                return Err(ChannelsLiveNotReady {
+                    fetched: "none",
+                    next: "live-info",
+                }
+                .into());
+            }
+            let mut report = empty_report(
+                Kind::LiveStream,
+                FINDER_GET_LIVE_INFO,
+                ChannelsLiveFlags::default(),
+                None,
+            );
+            report.stream_scheme = hit.stream_scheme;
+            report.stream_qualities = hit.stream_qualities;
+            report.live_status = hit.live_status;
+            Ok(report)
+        })
     }
 }
 
@@ -676,47 +763,6 @@ fn plan_from_hit(
             })
         }
         _ => bail!(codes::CHANNELS_LIVE_BAD_REQUEST),
-    }
-}
-
-fn empty_report(
-    kind: Kind,
-    route: FinderRoute,
-    flags: ChannelsLiveFlags,
-    names: Option<Vec<String>>,
-) -> ChannelsLiveProbeReport {
-    ChannelsLiveProbeReport {
-        kind: kind.name().to_owned(),
-        route: route.route.to_owned(),
-        cmdid: route.cmdid,
-        scope: route.scope.to_owned(),
-        base_ret: None,
-        transfer_status: None,
-        json_ret: None,
-        keys: Vec::new(),
-        flags: flags_report(flags),
-        live_element_names: names.filter(|names| !names.is_empty()),
-        object_count: None,
-        live_info_count: None,
-    }
-}
-
-fn report_from(
-    kind: Kind,
-    route: FinderRoute,
-    material: &ChannelsLiveMaterial,
-    names: Option<Vec<String>>,
-) -> ChannelsLiveProbeReport {
-    empty_report(kind, route, material.flags(), names)
-}
-
-fn flags_report(flags: ChannelsLiveFlags) -> ChannelsLiveFlagsReport {
-    ChannelsLiveFlagsReport {
-        has_live_info: flags.has_live_info,
-        has_stream_url: flags.has_stream_url,
-        stream_https: flags.stream_https,
-        has_live_cookies: flags.has_live_cookies,
-        live_status_present: flags.live_status_present,
     }
 }
 

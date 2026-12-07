@@ -318,14 +318,19 @@ response ChannelsLiveProbeReport.flags.streamHttps | boolean, required | That ad
 response ChannelsLiveProbeReport.jsonRet | integer, required, nullable, format int64 | Business Ret from the JSON body, when it is an integer.
 response ChannelsLiveProbeReport.keys | array of object, required | Paths and types from the JSON body.
 response ChannelsLiveProbeReport.keys[] | object | One JSON path and its type. Values are not included.
+response ChannelsLiveProbeReport.keys[].byteLength | integer, nullable, min 0, format uint32 | Length of base64 text or raw bytes. Omitted for other types.
 response ChannelsLiveProbeReport.keys[].path | string, required | Path such as `object.live_info`.
-response ChannelsLiveProbeReport.keys[].type | string, required | JSON type: object, array, string, number, boolean, or null.
+response ChannelsLiveProbeReport.keys[].type | string, required | JSON type, or `base64` / `bytes` for a field whose value is not printed.
 response ChannelsLiveProbeReport.kind | string, required | Probe kind.
 response ChannelsLiveProbeReport.liveElementNames | array of string, nullable | Child element names under `finderLive`. Omitted for other cards.
 response ChannelsLiveProbeReport.liveInfoCount | integer, nullable, min 0, format uint64 | How many of those objects have live info.
+response ChannelsLiveProbeReport.liveStatus | integer, nullable, format int64 | Numeric live status from this reply. The number is the published enum.
+response ChannelsLiveProbeReport.liveStatuses | array of integer, nullable, items format int64 | Live status of each live-square object, in list order.
 response ChannelsLiveProbeReport.objectCount | integer, nullable, min 0, format uint64 | Objects in a live-square reply.
 response ChannelsLiveProbeReport.route | string, required | CGI path for this kind.
 response ChannelsLiveProbeReport.scope | string, required | H5 scope for this route.
+response ChannelsLiveProbeReport.streamQualities | integer, nullable, min 0, format uint32 | Qualities named by `live_sdk_info.sdk_params`.
+response ChannelsLiveProbeReport.streamScheme | string, nullable | `https`, `http`, or `other`. The address itself is not returned.
 response ChannelsLiveProbeReport.transferStatus | integer, required, nullable, format int32 | Inner transfer status. Null when this call sent no transfer.
 response CustomSticker | object | One saved custom sticker read from the official profile.
 response CustomSticker.caption | string, required, nullable | Optional official caption, not an editable local label.

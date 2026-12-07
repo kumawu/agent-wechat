@@ -1,7 +1,7 @@
 //! Gated Channels live probe. Registered always, and refused unless the daemon
 //! was started with the probe enabled.
 use super::*;
-use wechat_core::ChannelsLiveKeysMissing;
+use wechat_core::{ChannelsLiveCallFailed, ChannelsLiveKeysMissing, ChannelsLiveNotReady};
 
 pub(super) fn routes() -> Router<App> {
     Router::new().api_route("/v1/accounts/{a}/dev/channels-live-probe", post(probe))
@@ -35,6 +35,34 @@ async fn probe(
                             "code": "channels_live_keys_missing",
                             "knownKeys": missing.known,
                             "missingKeys": missing.missing,
+                        }
+                    })),
+                )
+                    .into_response());
+            }
+            if let Some(gap) = error.downcast_ref::<ChannelsLiveNotReady>() {
+                return Ok((
+                    StatusCode::CONFLICT,
+                    Json(json!({
+                        "error": {
+                            "code": "channels_live_not_ready",
+                            "fetched": gap.fetched,
+                            "next": gap.next,
+                        }
+                    })),
+                )
+                    .into_response());
+            }
+            if let Some(failed) = error.downcast_ref::<ChannelsLiveCallFailed>() {
+                return Ok((
+                    StatusCode::BAD_GATEWAY,
+                    Json(json!({
+                        "error": {
+                            "code": "channels_live_call_failed",
+                            "stage": failed.stage,
+                            "httpStatus": failed.http_status,
+                            "cgiRet": failed.cgi_ret,
+                            "payloadBytes": failed.payload_bytes,
                         }
                     })),
                 )

@@ -21,6 +21,7 @@ mod recorded;
 /// The error's own message is exactly this code.
 const BY_MESSAGE: &[(&str, StatusCode)] = &[
     ("channels_live_bad_request", StatusCode::BAD_REQUEST),
+    ("channels_live_call_failed", StatusCode::BAD_GATEWAY),
     ("channels_live_cookies_required", StatusCode::CONFLICT),
     ("channels_live_count_rejected", StatusCode::BAD_REQUEST),
     ("channels_live_interval", StatusCode::TOO_MANY_REQUESTS),

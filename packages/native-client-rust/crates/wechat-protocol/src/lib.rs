@@ -80,7 +80,9 @@ pub mod business;
 pub mod calls;
 mod client;
 mod errors;
-pub use errors::{is_session_rejected, AccountInterrupted, Service, ServiceRejected};
+pub use errors::{
+    is_session_rejected, AccountInterrupted, Service, ServiceRejected, ShortlinkHttpStatus,
+};
 mod lan_login;
 pub use lan_login::login_lan_error_reason;
 pub mod contact_card;
