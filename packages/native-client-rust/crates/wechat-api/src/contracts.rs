@@ -893,6 +893,8 @@ pub fn typescript() -> String {
         wechat_core::MomentQuery::decl(),
         wechat_core::MomentImageInput::decl(),
         wechat_core::PostMomentRequest::decl(),
+        wechat_core::MomentImagePreview::decl(),
+        wechat_core::MomentPostPreview::decl(),
         wechat_core::MomentCommentRequest::decl(),
         wechat_core::MomentsShapeKind::decl(),
         wechat_core::MomentsShapeRequest::decl(),

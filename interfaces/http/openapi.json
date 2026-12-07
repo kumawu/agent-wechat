@@ -4190,6 +4190,45 @@
         ],
         "type": "object"
       },
+      "MomentImagePreview": {
+        "additionalProperties": false,
+        "description": "One image a preview would send. Bytes and addresses are not included.",
+        "properties": {
+          "byteLength": {
+            "description": "Decoded size in bytes.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "contentType": {
+            "description": "`image/jpeg`, `image/png` or `image/webp`.",
+            "type": "string"
+          },
+          "height": {
+            "description": "Pixel height, when the file header states it.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "width": {
+            "description": "Pixel width, when the file header states it.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "contentType",
+          "byteLength"
+        ],
+        "type": "object"
+      },
       "MomentKeyQuery": {
         "additionalProperties": false,
         "description": "Query for a Moments write looked up by its idempotency key.",
@@ -4248,6 +4287,35 @@
         ],
         "type": "object"
       },
+      "MomentPostPreview": {
+        "additionalProperties": false,
+        "description": "What a post would send. No image bytes, text or remote address.",
+        "properties": {
+          "imageCount": {
+            "description": "How many images passed validation, in the order they would be uploaded.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "images": {
+            "description": "One entry per image, in publish order.",
+            "items": {
+              "$ref": "#/components/schemas/MomentImagePreview"
+            },
+            "type": "array"
+          },
+          "visibility": {
+            "$ref": "#/components/schemas/MomentVisibility",
+            "description": "Who would see the post."
+          }
+        },
+        "required": [
+          "imageCount",
+          "visibility",
+          "images"
+        ],
+        "type": "object"
+      },
       "MomentQuery": {
         "additionalProperties": false,
         "description": "Which posts to list.",
@@ -4287,8 +4355,8 @@
         "properties": {
           "mode": {
             "$ref": "#/components/schemas/MomentVisibilityMode",
-            "default": "friends",
-            "description": "`friends`, `private`, `shareWith` or `exclude`. Defaults to `friends`."
+            "default": "private",
+            "description": "`friends`, `private`, `shareWith` or `exclude`. Defaults to `private`."
           },
           "usernames": {
             "default": [],
@@ -4311,8 +4379,8 @@
         "properties": {
           "mode": {
             "$ref": "#/components/schemas/MomentVisibilityMode",
-            "default": "friends",
-            "description": "`friends`, `private`, `shareWith` or `exclude`. Defaults to `friends`."
+            "default": "private",
+            "description": "`friends`, `private`, `shareWith` or `exclude`. Defaults to `private`."
           },
           "usernames": {
             "default": [],
@@ -4335,7 +4403,7 @@
           },
           {
             "const": "private",
-            "description": "Only the author.",
+            "description": "Only the author. This is the default for a new post.",
             "type": "string"
           },
           {
@@ -7138,10 +7206,10 @@
           "visibility": {
             "$ref": "#/components/schemas/MomentVisibilityInput",
             "default": {
-              "mode": "friends",
+              "mode": "private",
               "usernames": []
             },
-            "description": "Who can see the post. Defaults to friends."
+            "description": "Who can see the post. Defaults to only the author."
           }
         },
         "type": "object"
@@ -14108,13 +14176,73 @@
             ]
           }
         ],
-        "summary": "Publish a text or image Moments post.",
+        "summary": "Publish a text or image Moments post. Up to 9 images, in order.",
         "tags": [
           "moments"
         ],
         "x-agent-wechat-sdk-response": [
           {
             "$ref": "#/components/schemas/Moment"
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{a}/moments/preview": {
+      "post": {
+        "operationId": "previewMoment",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PostMomentRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MomentPostPreview"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Describe a Moments post before it is sent. No upload and no publish.",
+        "tags": [
+          "moments"
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/MomentPostPreview"
           }
         ]
       }

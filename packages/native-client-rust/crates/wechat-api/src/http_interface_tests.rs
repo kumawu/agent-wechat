@@ -88,6 +88,8 @@ payloads! {
     "MomentPage" => wechat_core::MomentPage,
     "Moment" => wechat_core::Moment,
     "PostMomentRequest" => wechat_core::PostMomentRequest,
+    "MomentImagePreview" => wechat_core::MomentImagePreview,
+    "MomentPostPreview" => wechat_core::MomentPostPreview,
     "MomentCommentRequest" => wechat_core::MomentCommentRequest,
     "MomentKeyQuery" => crate::moments::MomentKeyQuery,
     "MomentsProbeReport" => wechat_core::MomentsProbeReport,

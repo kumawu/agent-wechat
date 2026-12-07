@@ -89,6 +89,7 @@ impl Core {
         images: &[MomentImageBytes],
     ) -> Result<Vec<UploadedImage>> {
         let mut uploaded = Vec::with_capacity(images.len());
+        // Stop at the first failed upload. The post is not sent.
         for image in images {
             let bytes = image.bytes.clone();
             let client_id = image.sha256.clone();

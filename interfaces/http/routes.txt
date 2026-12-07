@@ -198,8 +198,8 @@ request PostMomentRequest.images[] | object, rejects unknown fields | An image t
 request PostMomentRequest.images[].contentType | string, required | `image/jpeg`, `image/png` or `image/webp`.
 request PostMomentRequest.images[].dataBase64 | string, required | Standard base64 of the image, at most 1 MiB decoded. No `data:` prefix.
 request PostMomentRequest.text | string, default  | Post text, at most 10,000 bytes. Required when `images` is empty.
-request PostMomentRequest.visibility | object, default {"mode":"friends","usernames":[]}, rejects unknown fields | Who can see the post. Defaults to friends.
-request PostMomentRequest.visibility.mode | string, values friends|private|shareWith|exclude, default friends | `friends`, `private`, `shareWith` or `exclude`. Defaults to `friends`.
+request PostMomentRequest.visibility | object, default {"mode":"private","usernames":[]}, rejects unknown fields | Who can see the post. Defaults to only the author.
+request PostMomentRequest.visibility.mode | string, values friends|private|shareWith|exclude, default private | `friends`, `private`, `shareWith` or `exclude`. Defaults to `private`.
 request PostMomentRequest.visibility.usernames | array of string, default [] | Usernames for `shareWith` and `exclude`. Empty for `friends` and `private`.
 request QrQuery | object, rejects unknown fields | Options for fetching a login QR code.
 request QrQuery.generation | integer, nullable, min 0, format uint64 | Only return the QR code if it is still this generation. A newer code fails with `login_challenge_superseded`.
@@ -577,7 +577,7 @@ response Moment.likes[].createdAt | integer, required, format int64 | When the l
 response Moment.likes[].userId | string, required | Username of the account that liked the post.
 response Moment.text | string, required | Post text. Empty when the post is images only.
 response Moment.visibility | object, required | Who can see the post.
-response Moment.visibility.mode | string, required, values friends|private|shareWith|exclude | `friends`, `private`, `shareWith` or `exclude`. Defaults to `friends`.
+response Moment.visibility.mode | string, required, values friends|private|shareWith|exclude | `friends`, `private`, `shareWith` or `exclude`. Defaults to `private`.
 response Moment.visibility.usernames | array of string, required | Usernames for `shareWith` and `exclude`. Empty for `friends` and `private`.
 response MomentPage | object | A page of Moments posts, newest first.
 response MomentPage.items | array of object, required | Posts on this page.
@@ -606,9 +606,20 @@ response MomentPage.items[].likes[].createdAt | integer, required, format int64 
 response MomentPage.items[].likes[].userId | string, required | Username of the account that liked the post.
 response MomentPage.items[].text | string, required | Post text. Empty when the post is images only.
 response MomentPage.items[].visibility | object, required | Who can see the post.
-response MomentPage.items[].visibility.mode | string, required, values friends|private|shareWith|exclude | `friends`, `private`, `shareWith` or `exclude`. Defaults to `friends`.
+response MomentPage.items[].visibility.mode | string, required, values friends|private|shareWith|exclude | `friends`, `private`, `shareWith` or `exclude`. Defaults to `private`.
 response MomentPage.items[].visibility.usernames | array of string, required | Usernames for `shareWith` and `exclude`. Empty for `friends` and `private`.
 response MomentPage.nextCursor | string, nullable | Pass as `cursor` to read the next, older page. Absent on the last page.
+response MomentPostPreview | object | What a post would send. No image bytes, text or remote address.
+response MomentPostPreview.imageCount | integer, required, min 0, format uint32 | How many images passed validation, in the order they would be uploaded.
+response MomentPostPreview.images | array of object, required | One entry per image, in publish order.
+response MomentPostPreview.images[] | object | One image a preview would send. Bytes and addresses are not included.
+response MomentPostPreview.images[].byteLength | integer, required, min 0, format uint64 | Decoded size in bytes.
+response MomentPostPreview.images[].contentType | string, required | `image/jpeg`, `image/png` or `image/webp`.
+response MomentPostPreview.images[].height | integer, nullable, min 0, format uint32 | Pixel height, when the file header states it.
+response MomentPostPreview.images[].width | integer, nullable, min 0, format uint32 | Pixel width, when the file header states it.
+response MomentPostPreview.visibility | object, required | Who would see the post.
+response MomentPostPreview.visibility.mode | string, required, values friends|private|shareWith|exclude | `friends`, `private`, `shareWith` or `exclude`. Defaults to `private`.
+response MomentPostPreview.visibility.usernames | array of string, required | Usernames for `shareWith` and `exclude`. Empty for `friends` and `private`.
 response MomentsProbeReport | object | What one timeline probe may report. Strings here are error codes, not posts.
 response MomentsProbeReport.elapsedMs | integer, required, min 0, format uint64 | Milliseconds from the start of the probe until this result.
 response MomentsProbeReport.error | string, nullable | A short error code. Omitted when the service accepted the read.
@@ -2074,7 +2085,8 @@ route POST /v1/accounts/{a}/media/lookup | scope media, request NativeMediaBatch
 route POST /v1/accounts/{a}/messages/{id}/items/{item}/media-transfers | scope media, request MediaTransferRequest, response MediaJob, status 202, sdk request MediaTransferRequest, sdk response MediaJob | Start downloading one copy of a forwarded chat-history item's image, video or file. Poll the returned job.
 route POST /v1/accounts/{a}/messages/{id}/media-transfers | scope media, request MediaTransferRequest, response untyped, status 202, sdk request MediaTransferRequest, sdk response MediaJob | Start downloading one media file of a message. Poll the returned job.
 route POST /v1/accounts/{a}/messages/{id}/recall | scope send, idempotency key required, request NativeRecallRequest, response NativeOperation, status 202, sdk response NativeOperation | Recall a message you sent, identified by its exact server ID. Poll the returned operation.
-route POST /v1/accounts/{a}/moments | scope send, idempotency key required, request PostMomentRequest, response Moment, status 201, sdk response Moment | Publish a text or image Moments post.
+route POST /v1/accounts/{a}/moments | scope send, idempotency key required, request PostMomentRequest, response Moment, status 201, sdk response Moment | Publish a text or image Moments post. Up to 9 images, in order.
+route POST /v1/accounts/{a}/moments/preview | scope read, request PostMomentRequest, response MomentPostPreview, sdk response MomentPostPreview | Describe a Moments post before it is sent. No upload and no publish.
 route POST /v1/accounts/{a}/moments/{id}/comments | scope send, idempotency key required, request MomentCommentRequest, response Moment, status 201, sdk response Moment | Comment on a Moments post, or reply to one of its comments.
 route POST /v1/accounts/{a}/moments/{id}/likes | scope send, idempotency key required, response Moment, sdk response Moment | Like a Moments post.
 route POST /v1/accounts/{a}/projection/recover | scope admin, response untyped | Repair the account profile from records the daemon already holds. It never resends messages or starts transfers.

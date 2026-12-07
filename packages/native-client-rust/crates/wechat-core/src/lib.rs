@@ -100,8 +100,9 @@ mod moments_tests;
 mod moments_types;
 pub use moments_memory::{MemoryMoments, MomentsWire};
 pub use moments_types::{
-    Moment, MomentComment, MomentCommentRequest, MomentImage, MomentImageInput, MomentLike,
-    MomentPage, MomentQuery, MomentVisibility, MomentVisibilityMode, PostMomentRequest,
+    Moment, MomentComment, MomentCommentRequest, MomentImage, MomentImageInput, MomentImagePreview,
+    MomentLike, MomentPage, MomentPostPreview, MomentQuery, MomentVisibility, MomentVisibilityMode,
+    PostMomentRequest,
 };
 mod recall_evidence;
 mod recalls;

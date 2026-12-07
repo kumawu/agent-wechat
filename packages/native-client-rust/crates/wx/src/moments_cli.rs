@@ -36,15 +36,18 @@ pub(crate) enum MomentsCommand {
         /// Image to attach. Repeat for up to 9 JPEG, PNG or WebP files, 1 MiB each.
         #[arg(long = "image")]
         images: Vec<PathBuf>,
-        /// Who can see the post.
-        #[arg(long, value_enum, default_value_t = VisibilityFlag::Friends)]
+        /// Who can see the post. Defaults to only this account.
+        #[arg(long, value_enum, default_value_t = VisibilityFlag::Private)]
         visibility: VisibilityFlag,
+        /// Report image count, pixel size and byte size. Do not upload or publish.
+        #[arg(long)]
+        dry_run: bool,
         /// Username for share-with or exclude. Repeat to name more than one.
         #[arg(long = "user")]
         users: Vec<String>,
         /// Key that makes a retry return the original post instead of publishing again.
-        #[arg(long)]
-        idempotency_key: String,
+        #[arg(long, required_unless_present = "dry_run")]
+        idempotency_key: Option<String>,
     },
     /// Like a Moments post.
     Like {
@@ -138,27 +141,20 @@ pub(crate) async fn run(remote: &Remote, command: MomentsCommand) -> Result<Valu
             images,
             visibility,
             users,
+            dry_run,
             idempotency_key,
         } => {
-            let request = PostMomentRequest {
-                text: text.unwrap_or_default(),
-                images: read_images(&images)?,
-                visibility: MomentVisibility {
-                    mode: match visibility {
-                        VisibilityFlag::Friends => MomentVisibilityMode::Friends,
-                        VisibilityFlag::Private => MomentVisibilityMode::Private,
-                        VisibilityFlag::ShareWith => MomentVisibilityMode::ShareWith,
-                        VisibilityFlag::Exclude => MomentVisibilityMode::Exclude,
-                    },
-                    usernames: users,
-                },
-            };
+            let request = post_request(text, &images, visibility, users)?;
+            if dry_run {
+                return Ok(serde_json::to_value(request.preview()?)?);
+            }
+            let key = idempotency_key.context("an idempotency key is required")?;
             remote
                 .request(
                     Method::POST,
                     &remote.path("moments")?,
                     Some(serde_json::to_value(request)?),
-                    Some(&idempotency_key),
+                    Some(&key),
                 )
                 .await
         }
@@ -230,6 +226,36 @@ async fn write(
     remote
         .request(method, &remote.path(suffix)?, body, Some(key))
         .await
+}
+
+pub(crate) fn post_body(
+    text: Option<String>,
+    images: &[PathBuf],
+    visibility: VisibilityFlag,
+    users: Vec<String>,
+) -> Result<PostMomentRequest> {
+    post_request(text, images, visibility, users)
+}
+
+fn post_request(
+    text: Option<String>,
+    images: &[PathBuf],
+    visibility: VisibilityFlag,
+    users: Vec<String>,
+) -> Result<PostMomentRequest> {
+    Ok(PostMomentRequest {
+        text: text.unwrap_or_default(),
+        images: read_images(images)?,
+        visibility: MomentVisibility {
+            mode: match visibility {
+                VisibilityFlag::Friends => MomentVisibilityMode::Friends,
+                VisibilityFlag::Private => MomentVisibilityMode::Private,
+                VisibilityFlag::ShareWith => MomentVisibilityMode::ShareWith,
+                VisibilityFlag::Exclude => MomentVisibilityMode::Exclude,
+            },
+            usernames: users,
+        },
+    })
 }
 
 fn read_images(paths: &[PathBuf]) -> Result<Vec<MomentImageInput>> {
