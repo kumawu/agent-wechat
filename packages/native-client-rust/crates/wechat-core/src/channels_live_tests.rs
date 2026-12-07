@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use wechat_protocol::{AccountState, ChannelsLiveCall, ChannelsLiveReply};
+use zeroize::Zeroizing;
 
 struct Count(AtomicUsize);
 
@@ -370,12 +371,65 @@ fn live_stream_from_square_reports_scheme_and_qualities_only() {
 }
 
 #[test]
+fn join_without_init_names_live_init_and_sends_nothing() {
+    let (_tmp, core, count) = fixture();
+    memory::testing_seed_span(
+        &core.ownership_generation,
+        "one",
+        Instant::now(),
+        Instant::now(),
+    );
+    let error = core
+        .channels_live_probe(
+            "one",
+            ChannelsLiveProbeRequest {
+                kind: "live-join".into(),
+                chat_id: None,
+                message_id: None,
+                allow_join: true,
+                allow_write: false,
+                text: None,
+                count: None,
+                from_square: Some(0),
+            },
+        )
+        .unwrap_err();
+    let gap = error.downcast_ref::<ChannelsLiveNotReady>().unwrap();
+    assert_eq!(gap.fetched, "none");
+    assert_eq!(gap.next, "live-init");
+    assert_eq!(count.0.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn join_uses_the_cached_viewer_instead_of_the_anchor() {
+    let (_tmp, core, _) = fixture();
+    memory::testing_seed_span(
+        &core.ownership_generation,
+        "one",
+        Instant::now(),
+        Instant::now(),
+    );
+    let identity = memory::InitIdentity {
+        userver_for_h5: Zeroizing::new("h5-token".into()),
+        username: Zeroizing::new("viewer".into()),
+    };
+    let plan = core
+        .plan_from_square("one", Kind::LiveJoin, 0, None, Some(&identity))
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&plan.json).unwrap();
+    assert_eq!(value["finder_username"], "viewer");
+    assert_eq!(value["finder_basereq"]["userver_for_h5"], "h5-token");
+    assert_eq!(value["scene"], 2);
+    assert!(value.get("live_cookies").is_none());
+}
+
+#[test]
 fn a_square_entry_reuses_the_home_page_until_that_transfer_is_rejected() {
     let (_tmp, core, _) = fixture();
     let generation = core.ownership_generation.clone();
     memory::testing_seed_span(&generation, "one", Instant::now(), Instant::now());
     let plan = core
-        .plan_from_square("one", Kind::LiveObject, 0, None)
+        .plan_from_square("one", Kind::LiveObject, 0, None, None)
         .unwrap();
     assert!(matches!(plan.target, ChannelsPageTarget::Home));
     assert!(plan.used_home);
@@ -385,7 +439,7 @@ fn a_square_entry_reuses_the_home_page_until_that_transfer_is_rejected() {
     })
     .unwrap();
     let again = core
-        .plan_from_square("one", Kind::LiveObject, 0, None)
+        .plan_from_square("one", Kind::LiveObject, 0, None, None)
         .unwrap();
     assert!(matches!(again.target, ChannelsPageTarget::Post(_)));
     assert!(!again.used_home);

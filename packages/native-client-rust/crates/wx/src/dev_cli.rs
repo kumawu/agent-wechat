@@ -7,7 +7,7 @@ pub(crate) enum DevCommand {
     #[command(name = "channels-live-probe")]
     ChannelsLiveProbe {
         /// `post-fields`, `live-object`, `live-info`, `live-stream`, `live-join`,
-        /// `live-msg`, `live-like`, `live-comment`, or `live-square`.
+        /// `live-msg`, `live-like`, `live-comment`, `live-square`, or `live-init`.
         #[arg(long)]
         kind: String,
         /// Chat id of a stored Channels card.

@@ -67,6 +67,8 @@ pub(super) fn empty_report(
         live_statuses: None,
         stream_scheme: None,
         stream_qualities: None,
+        has_userver_for_h5: None,
+        myacct_count: None,
     }
 }
 

@@ -468,7 +468,7 @@ wx dev channels-live-probe --allow-write | switch | Allow one live-like or live-
 wx dev channels-live-probe --chat | takes <CHAT> | Chat id of a stored Channels card
 wx dev channels-live-probe --count | takes <COUNT> | Like count. Refused above 5
 wx dev channels-live-probe --from-square | takes <FROM_SQUARE> | Index into live ids cached by the last live-square in this daemon
-wx dev channels-live-probe --kind | required, takes <KIND> | `post-fields`, `live-object`, `live-info`, `live-stream`, `live-join`, `live-msg`, `live-like`, `live-comment`, or `live-square`
+wx dev channels-live-probe --kind | required, takes <KIND> | `post-fields`, `live-object`, `live-info`, `live-stream`, `live-join`, `live-msg`, `live-like`, `live-comment`, `live-square`, or `live-init`
 wx dev channels-live-probe --message | takes <MESSAGE> | Message id of a stored Channels card
 wx dev channels-live-probe --text | takes <TEXT> | Comment text. At most 50 characters. It is not printed
 wx events | - | Read account events or watch for new events

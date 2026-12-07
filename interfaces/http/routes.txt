@@ -315,6 +315,7 @@ response ChannelsLiveProbeReport.flags.hasLiveInfo | boolean, required | A live 
 response ChannelsLiveProbeReport.flags.hasStreamUrl | boolean, required | A stream address was present.
 response ChannelsLiveProbeReport.flags.liveStatusPresent | boolean, required | A live status field was present.
 response ChannelsLiveProbeReport.flags.streamHttps | boolean, required | That address uses https.
+response ChannelsLiveProbeReport.hasUserverForH5 | boolean, nullable | Init named a non-empty `userverForH5`. The value is not returned.
 response ChannelsLiveProbeReport.jsonRet | integer, required, nullable, format int64 | Business Ret from the JSON body, when it is an integer.
 response ChannelsLiveProbeReport.keys | array of object, required | Paths and types from the JSON body.
 response ChannelsLiveProbeReport.keys[] | object | One JSON path and its type. Values are not included.
@@ -326,6 +327,7 @@ response ChannelsLiveProbeReport.liveElementNames | array of string, nullable | 
 response ChannelsLiveProbeReport.liveInfoCount | integer, nullable, min 0, format uint64 | How many of those objects have live info.
 response ChannelsLiveProbeReport.liveStatus | integer, nullable, format int64 | Numeric `live_status`. In `connect.publishC-UZvZ9_.js` at char 220328, 1 starts `getLiveMsg` and 2 stops live sync. `vsir.js` at char 416943 writes 2 when batch live info returns no object.
 response ChannelsLiveProbeReport.liveStatuses | array of integer, nullable, items format int64 | Live status of each live-square object, in list order.
+response ChannelsLiveProbeReport.myacctCount | integer, nullable, min 0, format uint64 | How many `myacct` entries Init returned. Usernames are not returned.
 response ChannelsLiveProbeReport.objectCount | integer, nullable, min 0, format uint64 | Objects in a live-square reply.
 response ChannelsLiveProbeReport.route | string, required | CGI path for this kind.
 response ChannelsLiveProbeReport.scope | string, required | H5 scope for this route.

@@ -4,6 +4,76 @@ use super::*;
 use crate::errors::{Service, ServiceRejected};
 use crate::ShortlinkHttpStatus;
 use base64::Engine;
+use std::fmt;
+use zeroize::Zeroizing;
+
+/// Init reply facts. The username and `userverForH5` stay out of [`Debug`].
+pub struct ChannelsInitFacts {
+    /// The reply named a non-empty `userver_for_h5` or `userverForH5`.
+    pub has_userver_for_h5: bool,
+    /// Length of `myacct` or `my_acct`.
+    pub myacct_count: u64,
+    userver_for_h5: Zeroizing<String>,
+    username: Zeroizing<String>,
+}
+
+impl fmt::Debug for ChannelsInitFacts {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ChannelsInitFacts")
+            .field("has_userver_for_h5", &self.has_userver_for_h5)
+            .field("myacct_count", &self.myacct_count)
+            .field("userver_for_h5", &"<redacted>")
+            .field("username", &"<redacted>")
+            .finish()
+    }
+}
+
+impl ChannelsInitFacts {
+    /// Cached `userverForH5`, or empty.
+    pub fn userver_for_h5(&self) -> &str {
+        &self.userver_for_h5
+    }
+    /// `myacct[0].username`, or empty.
+    pub fn username(&self) -> &str {
+        &self.username
+    }
+}
+
+/// Init body when the page URL adds no scene or context. `vsir.js` char 248628
+/// posts `{name:"Init"}` with no data, and char 219265 fills an empty
+/// `finderBasereq` unless the page supplies scene, context_id, or entrance_id.
+pub fn live_init_json() -> Zeroizing<String> {
+    Zeroizing::new(serde_json::json!({"finder_basereq": {}}).to_string())
+}
+
+/// Read Init flags. Usernames are not copied into the public fields.
+pub fn init_facts(bytes: &[u8]) -> ChannelsInitFacts {
+    let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
+        return ChannelsInitFacts {
+            has_userver_for_h5: false,
+            myacct_count: 0,
+            userver_for_h5: Zeroizing::new(String::new()),
+            username: Zeroizing::new(String::new()),
+        };
+    };
+    let userver = text_at(&value, &["/userver_for_h5", "/userverForH5"]).unwrap_or_default();
+    let accounts = value
+        .get("myacct")
+        .or_else(|| value.get("my_acct"))
+        .or_else(|| value.get("myAcct"))
+        .and_then(Value::as_array);
+    let myacct_count = accounts.map(Vec::len).unwrap_or(0) as u64;
+    let username = accounts
+        .and_then(|items| items.first())
+        .and_then(|item| text_at(item, &["/username"]))
+        .unwrap_or_default();
+    ChannelsInitFacts {
+        has_userver_for_h5: !userver.is_empty(),
+        myacct_count,
+        userver_for_h5: Zeroizing::new(userver),
+        username: Zeroizing::new(username),
+    }
+}
 
 /// One JSON or transfer field. `byte_length` is set for base64 text and raw bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -293,6 +363,15 @@ mod tests {
         assert_eq!(qualities, Some(2));
         let summary = square_summary(&bytes);
         assert_eq!(summary.live_statuses, vec![Some(2)]);
+        let init = init_facts(
+            br#"{"userver_for_h5":"SECRET_H5","myacct":[{"username":"SECRET_USER"},{"username":"other"}]}"#,
+        );
+        assert!(init.has_userver_for_h5);
+        assert_eq!(init.myacct_count, 2);
+        assert_eq!(init.userver_for_h5(), "SECRET_H5");
+        assert_eq!(init.username(), "SECRET_USER");
+        assert!(!format!("{init:?}").contains("SECRET_"));
+        assert_eq!(live_init_json().as_str(), r#"{"finder_basereq":{}}"#);
     }
 
     #[test]

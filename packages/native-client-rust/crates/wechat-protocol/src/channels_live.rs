@@ -15,7 +15,8 @@ use zeroize::Zeroizing;
 #[path = "channels_live_shape.rs"]
 mod shape;
 pub use shape::{
-    channels_live_failure, ChannelsLiveFailure, ChannelsLiveMarked, ChannelsLiveSchemaKey,
+    channels_live_failure, init_facts, live_init_json, ChannelsInitFacts, ChannelsLiveFailure,
+    ChannelsLiveMarked, ChannelsLiveSchemaKey,
 };
 
 /// One Channels H5 transfer route.
@@ -69,6 +70,8 @@ pub const FINDER_POST_LIVE_MSG: FinderRoute =
 /// Live square. `pc_finderstream` is not part of this table.
 pub const FINDER_GET_PC_RECOMMEND: FinderRoute =
     finder_route!("pc_findergetpcrecommend", 6638, "finderLive");
+/// Account init. The route entry has no scope, so the transfer uses `finderLive`.
+pub const FINDER_INIT: FinderRoute = finder_route!("pc_finderinit", 5831, "finderLive");
 
 /// Every route the probe may name. No other cmd id is added.
 pub const FINDER_ROUTES: &[FinderRoute] = &[
@@ -83,6 +86,7 @@ pub const FINDER_ROUTES: &[FinderRoute] = &[
     FINDER_LIKE_LIVE,
     FINDER_POST_LIVE_MSG,
     FINDER_GET_PC_RECOMMEND,
+    FINDER_INIT,
 ];
 
 pub(super) fn scope_known(scope: &[u8]) -> bool {
@@ -560,9 +564,11 @@ pub fn join_live_json(
     object_id: u64,
     object_nonce_id: &str,
     finder_username: &str,
+    userver_for_h5: &str,
 ) -> Zeroizing<String> {
     Zeroizing::new(
         serde_json::json!({
+            "finder_basereq": {"userver_for_h5": userver_for_h5},
             "finder_username": finder_username,
             "live_id": live_id,
             "object_id": object_id.to_string(),
@@ -764,7 +770,7 @@ mod tests {
         let state = state();
         let ticket = ticket();
         let page = page();
-        assert_eq!(FINDER_ROUTES.len(), 11);
+        assert_eq!(FINDER_ROUTES.len(), 12);
         for route in FINDER_ROUTES {
             let bytes =
                 channels::transfer_request(&state, &ticket, &page, *route, r#"{"k":1}"#).unwrap();
@@ -796,11 +802,13 @@ mod tests {
 
     #[test]
     fn join_and_live_msg_use_only_the_named_keys() {
-        let join = join_live_json("L", 9, "8", "U");
+        let join = join_live_json("L", 9, "8", "U", "H5");
         let join_value: Value = serde_json::from_str(&join).unwrap();
         assert!(join_value.get("live_cookies").is_none());
         assert!(join_value.get("offline").is_none());
         assert_eq!(join_value["scene"], 2);
+        assert_eq!(join_value["finder_basereq"]["userver_for_h5"], "H5");
+        assert_eq!(join_value["finder_username"], "U");
         let msg = live_msg_json("L", 9, "8", "U", "C");
         let value: Value = serde_json::from_str(&msg).unwrap();
         let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();

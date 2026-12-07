@@ -39,6 +39,8 @@ pub(super) struct Slot {
     /// Object ids whose home-page transfer was rejected. The next probe uses the post page.
     home_rejected: BTreeMap<u64, ()>,
     live_cookies: Option<Zeroizing<String>>,
+    userver_for_h5: Option<Zeroizing<String>>,
+    viewer_username: Option<Zeroizing<String>>,
     cookies_from_join: bool,
     flags: ChannelsLiveFlags,
     saw_live_object: bool,
@@ -100,6 +102,8 @@ fn expire(slot: &mut Slot, now: Instant) {
     }
     slot.secrets = None;
     slot.live_cookies = None;
+    slot.userver_for_h5 = None;
+    slot.viewer_username = None;
     slot.cookies_from_join = false;
     slot.flags = ChannelsLiveFlags::default();
     slot.saw_live_object = false;
@@ -291,6 +295,35 @@ pub(super) fn note_stream(
     if let Some(span) = slot.secrets.as_mut() {
         span.used = now;
     }
+}
+
+pub(super) struct InitIdentity {
+    pub userver_for_h5: Zeroizing<String>,
+    pub username: Zeroizing<String>,
+}
+
+pub(super) fn store_init(slot: &mut Slot, userver: &str, username: &str, now: Instant) {
+    if userver.is_empty() || username.is_empty() {
+        return;
+    }
+    slot.userver_for_h5 = Some(Zeroizing::new(userver.to_owned()));
+    slot.viewer_username = Some(Zeroizing::new(username.to_owned()));
+    note_use(slot, now);
+}
+
+pub(super) fn read_init(slot: &mut Slot, now: Instant) -> Option<InitIdentity> {
+    let userver = slot.userver_for_h5.as_ref()?.clone();
+    let username = slot.viewer_username.as_ref()?.clone();
+    if userver.is_empty() || username.is_empty() {
+        return None;
+    }
+    if let Some(span) = slot.secrets.as_mut() {
+        span.used = now;
+    }
+    Some(InitIdentity {
+        userver_for_h5: userver,
+        username,
+    })
 }
 
 pub(super) fn record_write(slot: &mut Slot, day: i32) {

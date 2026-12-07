@@ -1116,6 +1116,13 @@
             "$ref": "#/components/schemas/ChannelsLiveFlagsReport",
             "description": "Derived flags."
           },
+          "hasUserverForH5": {
+            "description": "Init named a non-empty `userverForH5`. The value is not returned.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "jsonRet": {
             "description": "Business Ret from the JSON body, when it is an integer.",
             "format": "int64",
@@ -1173,6 +1180,15 @@
             },
             "type": [
               "array",
+              "null"
+            ]
+          },
+          "myacctCount": {
+            "description": "How many `myacct` entries Init returned. Usernames are not returned.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
               "null"
             ]
           },

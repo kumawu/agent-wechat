@@ -3,6 +3,8 @@
 mod card;
 #[path = "channels_live_memory.rs"]
 mod memory;
+#[path = "channels_live_plan.rs"]
+mod plan;
 
 use crate::Core;
 use anyhow::{bail, Result};
@@ -10,11 +12,10 @@ use std::fmt;
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use wechat_error::codes;
 use wechat_protocol::{
-    live_info_json, live_like_json, live_msg_json, live_object_json, live_square_json,
-    post_fields_json, square_summary, ChannelsLiveCall, ChannelsLiveFlags, ChannelsLiveMaterial,
+    live_square_json, square_summary, ChannelsLiveCall, ChannelsLiveFlags, ChannelsLiveMaterial,
     ChannelsLiveReply, ChannelsPageTarget, FinderRoute, FINDER_GET_COMMENT_DETAIL,
-    FINDER_GET_LIVE_INFO, FINDER_GET_LIVE_MSG, FINDER_GET_PC_RECOMMEND, FINDER_JOIN_LIVE,
-    FINDER_LIKE_LIVE, LIVE_COMMENT_KNOWN_KEYS, LIVE_COMMENT_MISSING_KEYS,
+    FINDER_GET_LIVE_INFO, FINDER_GET_PC_RECOMMEND, LIVE_COMMENT_KNOWN_KEYS,
+    LIVE_COMMENT_MISSING_KEYS,
 };
 use zeroize::Zeroizing;
 
@@ -129,6 +130,12 @@ pub struct ChannelsLiveProbeReport {
     /// Null when that list was not in the reply.
     #[serde(default)]
     pub stream_qualities: Option<u32>,
+    /// Init named a non-empty `userverForH5`. The value is not returned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_userver_for_h5: Option<bool>,
+    /// How many `myacct` entries Init returned. Usernames are not returned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub myacct_count: Option<u64>,
 }
 
 /// A live comment was not sent. Names only: evidenced keys, then the ones still missing.
@@ -164,6 +171,7 @@ enum Kind {
     LiveLike,
     LiveComment,
     LiveSquare,
+    LiveInit,
 }
 
 impl Kind {
@@ -178,6 +186,7 @@ impl Kind {
             "live-like" => Self::LiveLike,
             "live-comment" => Self::LiveComment,
             "live-square" => Self::LiveSquare,
+            "live-init" => Self::LiveInit,
             _ => bail!(codes::CHANNELS_LIVE_BAD_REQUEST),
         })
     }
@@ -193,6 +202,7 @@ impl Kind {
             Self::LiveLike => "live-like",
             Self::LiveComment => "live-comment",
             Self::LiveSquare => "live-square",
+            Self::LiveInit => "live-init",
         }
     }
 }
@@ -231,6 +241,13 @@ impl Core {
                 let _ = self.read_required(account, &request)?;
             }
             bail!(codes::CHANNELS_LIVE_JOIN_REFUSED);
+        }
+        if kind == Kind::LiveJoin && self.cached_init(account)?.is_none() {
+            return Err(ChannelsLiveNotReady {
+                fetched: "none",
+                next: "live-init",
+            }
+            .into());
         }
         if kind == Kind::LiveStream {
             if let Some(index) = request.from_square {
@@ -332,7 +349,32 @@ impl Core {
         })
     }
 
+    fn cached_init(&self, account: &str) -> Result<Option<memory::InitIdentity>> {
+        let now = Instant::now();
+        memory::with_slot(&self.ownership_generation, account, now, |slot| {
+            Ok(memory::read_init(slot, now))
+        })
+    }
+
     fn plan(&self, account: &str, request: &ChannelsLiveProbeRequest, kind: Kind) -> Result<Plan> {
+        if kind == Kind::LiveInit {
+            if request.from_square.is_some() || request.chat_id.is_some() {
+                bail!(codes::CHANNELS_LIVE_BAD_REQUEST);
+            }
+            return Ok(Plan {
+                route: wechat_protocol::FINDER_INIT,
+                json: wechat_protocol::live_init_json(),
+                target: ChannelsPageTarget::Home,
+                timeout: None,
+                square: false,
+                live_object: false,
+                join: false,
+                like: false,
+                used_home: false,
+                object_id: None,
+                names: None,
+            });
+        }
         if kind == Kind::LiveSquare {
             if request.from_square.is_some() || request.chat_id.is_some() {
                 bail!(codes::CHANNELS_LIVE_BAD_REQUEST);
@@ -351,12 +393,17 @@ impl Core {
                 names: None,
             });
         }
+        let identity = if kind == Kind::LiveJoin {
+            self.cached_init(account)?
+        } else {
+            None
+        };
         if let Some(index) = request.from_square {
-            return self.plan_from_square(account, kind, index, request.count);
+            return self.plan_from_square(account, kind, index, request.count, identity.as_ref());
         }
         let card = self.read_required(account, request)?;
         let cookies = join_cookies(self, account, kind);
-        plan_from_card(kind, &card, &cookies, request.count)
+        plan::plan_from_card(kind, &card, &cookies, request.count, identity.as_ref())
     }
 
     fn plan_from_square(
@@ -365,6 +412,7 @@ impl Core {
         kind: Kind,
         index: u32,
         count: Option<u32>,
+        identity: Option<&memory::InitIdentity>,
     ) -> Result<Plan> {
         let now = Instant::now();
         memory::with_slot(&self.ownership_generation, account, now, |slot| {
@@ -373,7 +421,7 @@ impl Core {
             let rejected = hit
                 .object_id
                 .is_some_and(|id| memory::home_was_rejected(slot, id));
-            plan_from_hit(kind, &hit, &cookies, count, rejected)
+            plan::plan_from_hit(kind, &hit, &cookies, count, rejected, identity)
         })
     }
 
@@ -486,6 +534,10 @@ impl Core {
             if plan.like {
                 memory::record_write(slot, memory::today());
             }
+            if kind == Kind::LiveInit {
+                let facts = wechat_protocol::init_facts(json);
+                memory::store_init(slot, facts.userver_for_h5(), facts.username(), now);
+            }
             memory::note_stream(
                 slot,
                 plan.object_id,
@@ -517,6 +569,11 @@ impl Core {
             report.live_info_count = Some(summary.live_info_count);
             report.live_statuses = Some(summary.live_statuses.clone());
             report.flags.has_live_info = summary.live_info_count > 0;
+        }
+        if kind == Kind::LiveInit {
+            let facts = wechat_protocol::init_facts(json);
+            report.has_userver_for_h5 = Some(facts.has_userver_for_h5);
+            report.myacct_count = Some(facts.myacct_count);
         }
         Ok(report)
     }
@@ -559,217 +616,6 @@ fn join_cookies(core: &Core, account: &str, kind: Kind) -> String {
     .unwrap_or_default()
 }
 
-fn plan_from_card(
-    kind: Kind,
-    card: &card::Card,
-    cookies: &str,
-    count: Option<u32>,
-) -> Result<Plan> {
-    let post = card
-        .post
-        .clone()
-        .ok_or_else(|| anyhow::anyhow!(codes::CHANNELS_LIVE_UNSUPPORTED_MESSAGE))?;
-    let built = match kind {
-        Kind::PostFields => Built {
-            route: FINDER_GET_COMMENT_DETAIL,
-            json: Zeroizing::new(post_fields_json(&post, unix_ms()?)?),
-            live_object: false,
-            join: false,
-        },
-        Kind::LiveObject => Built {
-            route: FINDER_GET_COMMENT_DETAIL,
-            json: Zeroizing::new(live_object_json(&post, unix_ms()?)?),
-            live_object: true,
-            join: false,
-        },
-        Kind::LiveInfo => {
-            if card.live_id.is_empty() {
-                bail!(codes::CHANNELS_LIVE_UNSUPPORTED_MESSAGE);
-            }
-            Built {
-                route: FINDER_GET_LIVE_INFO,
-                json: live_info_json(&card.live_id),
-                live_object: false,
-                join: false,
-            }
-        }
-        Kind::LiveJoin | Kind::LiveMsg => {
-            session_plan(kind, &card.live_id, &post, &card.finder_username, cookies)?
-        }
-        Kind::LiveLike => like_built(&card.live_id, post.object_id, cookies, count)?,
-        _ => bail!(codes::CHANNELS_LIVE_BAD_REQUEST),
-    };
-    let Built {
-        route,
-        json,
-        live_object,
-        join,
-    } = built;
-    let names = (!card.names.is_empty()).then(|| card.names.clone());
-    let object_id = post.object_id;
-    Ok(Plan {
-        route,
-        json,
-        target: ChannelsPageTarget::Post(post),
-        timeout: if kind == Kind::LiveMsg {
-            Some(LIVE_MSG_TIMEOUT)
-        } else {
-            None
-        },
-        square: false,
-        live_object,
-        join,
-        like: kind == Kind::LiveLike,
-        used_home: false,
-        object_id: Some(object_id),
-        names,
-    })
-}
-
-struct Built {
-    route: FinderRoute,
-    json: Zeroizing<String>,
-    live_object: bool,
-    join: bool,
-}
-
-fn session_plan(
-    kind: Kind,
-    live_id: &str,
-    post: &wechat_protocol::ChannelsPost,
-    finder_username: &str,
-    cookies: &str,
-) -> Result<Built> {
-    if live_id.is_empty() || finder_username.is_empty() {
-        bail!(codes::CHANNELS_LIVE_SQUARE_INCOMPLETE);
-    }
-    let nonce = post.nonce_number()?.to_string();
-    let json = if kind == Kind::LiveJoin {
-        wechat_protocol::join_live_json(live_id, post.object_id, &nonce, finder_username)
-    } else {
-        live_msg_json(live_id, post.object_id, &nonce, finder_username, cookies)
-    };
-    let route = if kind == Kind::LiveJoin {
-        FINDER_JOIN_LIVE
-    } else {
-        FINDER_GET_LIVE_MSG
-    };
-    Ok(Built {
-        route,
-        json,
-        live_object: false,
-        join: kind == Kind::LiveJoin,
-    })
-}
-
-fn like_built(live_id: &str, object_id: u64, cookies: &str, count: Option<u32>) -> Result<Built> {
-    if live_id.is_empty() || cookies.is_empty() {
-        bail!(codes::CHANNELS_LIVE_SQUARE_INCOMPLETE);
-    }
-    let count = count.ok_or_else(|| anyhow::anyhow!(codes::CHANNELS_LIVE_COUNT_REJECTED))?;
-    Ok(Built {
-        route: FINDER_LIKE_LIVE,
-        json: live_like_json(live_id, object_id, cookies, count),
-        live_object: false,
-        join: false,
-    })
-}
-
-fn square_page(
-    post: Option<wechat_protocol::ChannelsPost>,
-    rejected: bool,
-) -> Result<ChannelsPageTarget> {
-    if rejected {
-        Ok(ChannelsPageTarget::Post(post.ok_or_else(|| {
-            anyhow::anyhow!(codes::CHANNELS_LIVE_SQUARE_INCOMPLETE)
-        })?))
-    } else {
-        Ok(ChannelsPageTarget::Home)
-    }
-}
-
-fn plan_from_hit(
-    kind: Kind,
-    hit: &memory::CachedLive,
-    cookies: &str,
-    count: Option<u32>,
-    home_rejected: bool,
-) -> Result<Plan> {
-    let post = match (hit.object_id, hit.nonce.is_empty()) {
-        (Some(object_id), false) => Some(wechat_protocol::ChannelsPost {
-            object_id,
-            nonce: hit.nonce.to_string(),
-        }),
-        _ => None,
-    };
-    match kind {
-        Kind::LiveInfo => {
-            if hit.live_id.is_empty() {
-                bail!(codes::CHANNELS_LIVE_SQUARE_INCOMPLETE);
-            }
-            Ok(Plan {
-                route: FINDER_GET_LIVE_INFO,
-                json: live_info_json(&hit.live_id),
-                target: ChannelsPageTarget::Home,
-                timeout: None,
-                square: false,
-                live_object: false,
-                join: false,
-                like: false,
-                used_home: true,
-                object_id: hit.object_id,
-                names: None,
-            })
-        }
-        Kind::LiveObject | Kind::LiveJoin | Kind::LiveMsg | Kind::LiveLike => {
-            let post_for_page = post.clone();
-            let built = match kind {
-                Kind::LiveObject => {
-                    let post = post
-                        .ok_or_else(|| anyhow::anyhow!(codes::CHANNELS_LIVE_SQUARE_INCOMPLETE))?;
-                    Built {
-                        route: FINDER_GET_COMMENT_DETAIL,
-                        json: Zeroizing::new(live_object_json(&post, unix_ms()?)?),
-                        live_object: true,
-                        join: false,
-                    }
-                }
-                Kind::LiveLike => {
-                    let object_id = hit
-                        .object_id
-                        .ok_or_else(|| anyhow::anyhow!(codes::CHANNELS_LIVE_SQUARE_INCOMPLETE))?;
-                    like_built(&hit.live_id, object_id, cookies, count)?
-                }
-                Kind::LiveJoin | Kind::LiveMsg => {
-                    let post = post
-                        .ok_or_else(|| anyhow::anyhow!(codes::CHANNELS_LIVE_SQUARE_INCOMPLETE))?;
-                    session_plan(kind, &hit.live_id, &post, &hit.finder_username, cookies)?
-                }
-                _ => bail!(codes::CHANNELS_LIVE_BAD_REQUEST),
-            };
-            let target = square_page(post_for_page, home_rejected)?;
-            Ok(Plan {
-                route: built.route,
-                json: built.json,
-                used_home: matches!(target, ChannelsPageTarget::Home),
-                target,
-                timeout: if kind == Kind::LiveMsg {
-                    Some(LIVE_MSG_TIMEOUT)
-                } else {
-                    None
-                },
-                square: false,
-                live_object: built.live_object,
-                join: built.join,
-                like: kind == Kind::LiveLike,
-                object_id: hit.object_id,
-                names: None,
-            })
-        }
-        _ => bail!(codes::CHANNELS_LIVE_BAD_REQUEST),
-    }
-}
-
 #[cfg(test)]
 #[path = "channels_live_tests.rs"]
 mod tests;
@@ -778,5 +624,6 @@ fn unix_ms() -> Result<u64> {
     let elapsed = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| anyhow::anyhow!(codes::CHANNELS_LIVE_BAD_REQUEST))?;
+
     Ok(u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
 }

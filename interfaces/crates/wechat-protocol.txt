@@ -6,6 +6,7 @@ const wechat_protocol::FINDER_GET_LIVE_INFO | wechat_protocol::client::channels_
 const wechat_protocol::FINDER_GET_LIVE_MSG | wechat_protocol::client::channels_live::FinderRoute | One live message pull. The probe does not poll.
 const wechat_protocol::FINDER_GET_LIVE_ONLINE_MEMBER | wechat_protocol::client::channels_live::FinderRoute | Online member list. Present so its scope is accepted; the probe does not call it.
 const wechat_protocol::FINDER_GET_PC_RECOMMEND | wechat_protocol::client::channels_live::FinderRoute | Live square. `pc_finderstream` is not part of this table.
+const wechat_protocol::FINDER_INIT | wechat_protocol::client::channels_live::FinderRoute | Account init. The route entry has no scope, so the transfer uses `finderLive`.
 const wechat_protocol::FINDER_JOIN_LIVE | wechat_protocol::client::channels_live::FinderRoute | Join one live. A probe sends it only when join is explicitly allowed.
 const wechat_protocol::FINDER_LIKE_LIVE | wechat_protocol::client::channels_live::FinderRoute | Live like. The body keys are not in the route notes, so the probe does not send it.
 const wechat_protocol::FINDER_LIVE_USER_PAGE | wechat_protocol::client::channels_live::FinderRoute | Live user page. Present so its scope is accepted; the probe does not call it.
@@ -166,6 +167,8 @@ field wechat_protocol::AuthSnapshot::response | alloc::vec::Vec<u8> | MISSING DO
 field wechat_protocol::AuthSnapshot::update_mask | u32 | MISSING DOC
 field wechat_protocol::AvatarBytes::bytes | alloc::vec::Vec<u8> | MISSING DOC
 field wechat_protocol::AvatarBytes::username | alloc::string::String | MISSING DOC
+field wechat_protocol::ChannelsInitFacts::has_userver_for_h5 | bool | The reply named a non-empty `userver_for_h5` or `userverForH5`.
+field wechat_protocol::ChannelsInitFacts::myacct_count | u64 | Length of `myacct` or `my_acct`.
 field wechat_protocol::ChannelsLiveCall::Page::0 | wechat_protocol::client::channels_live::ChannelsPageTarget | -
 field wechat_protocol::ChannelsLiveCall::Transfer::json | zeroize::Zeroizing<alloc::string::String> | Finder JSON. May contain ids or cookies.
 field wechat_protocol::ChannelsLiveCall::Transfer::page | wechat_protocol::client::channels::ChannelsPage | Cached page.
@@ -1181,6 +1184,8 @@ fn wechat_protocol::AsyncPushConnection::heartbeat | async fn(&mut self, cursor:
 fn wechat_protocol::AsyncPushConnection::poll | async fn(&mut self, timeout: core::time::Duration) -> anyhow::Result<core::option::Option<wechat_protocol::push::Notification>> | Wait up to `timeout` (at most 300s) for the next push notification while observing account shutdown and credential renewals promptly.
 fn wechat_protocol::AsyncPushConnection::send_sticker_chunk_raw | async fn(&mut self, chunk: &wechat_protocol::sticker_send::StickerSendChunk<'_>) -> anyhow::Result<alloc::vec::Vec<u8>> | Submit one journaled sticker probe or byte continuation on this long link, returning raw bytes for durable retention before validating.
 fn wechat_protocol::AsyncPushConnection::sync | async fn(&mut self, cursor: &[u8], scene: u32) -> anyhow::Result<wechat_protocol::wire::SyncBatch> | Fetch one NewSync page over this long-link connection (CGI 138 / command 121).
+fn wechat_protocol::ChannelsInitFacts::username | fn(&self) -> &str | `myacct[0].username`, or empty.
+fn wechat_protocol::ChannelsInitFacts::userver_for_h5 | fn(&self) -> &str | Cached `userverForH5`, or empty.
 fn wechat_protocol::ChannelsLiveMaterial::flags | fn(&self) -> wechat_protocol::client::channels_live::ChannelsLiveFlags | Flags only.
 fn wechat_protocol::ChannelsLiveMaterial::from_json | fn(bytes: &[u8]) -> Self | Read flags and secret strings. Values stay in this value.
 fn wechat_protocol::ChannelsLiveMaterial::live_cookies | fn(&self) -> &str | Live cookies, or empty.
@@ -1598,13 +1603,15 @@ fn wechat_protocol::group_detail_request | fn(state: &wechat_protocol::client::A
 fn wechat_protocol::group_inventory_request | fn(state: &wechat_protocol::client::AccountState, cursor: &[u8]) -> anyhow::Result<alloc::vec::Vec<u8>> | MISSING DOC
 fn wechat_protocol::group_mutation_requests | fn(state: &wechat_protocol::client::AccountState, action: &wechat_protocol::client::group_mutation::GroupMutation, minimized: bool) -> anyhow::Result<alloc::vec::Vec<wechat_protocol::client::group_mutation::GroupRpc>> | Steps are separate requests. An uncertain step must stop the entire flow. A known cleanup rejection can be retained while a later quit is attempted.
 fn wechat_protocol::h5_auth_scope_names | fn(bytes: &[u8]) -> anyhow::Result<alloc::vec::Vec<alloc::string::String>> | Scope names from a ticket reply. Paths, command ids and the ticket are not returned.
+fn wechat_protocol::init_facts | fn(bytes: &[u8]) -> wechat_protocol::client::channels_live::shape::ChannelsInitFacts | Read Init flags. Usernames are not copied into the public fields.
 fn wechat_protocol::is_retryable_login_poll_error | fn(error: &anyhow::Error) -> bool | Polling an issued login challenge is repeatable. This does not authorize retrying QR creation, credential exchange, sends or rejected authentication.
 fn wechat_protocol::is_session_rejected | fn(error: &anyhow::Error) -> bool | True when the error shows that the service no longer accepts the account's session: a [`ServiceRejected`] for which [`ServiceRejected::is_session_rejected`] holds, or an [`OpenImServiceError`](crate::OpenImServiceError) with the same code.
-fn wechat_protocol::join_live_json | fn(live_id: &str, object_id: u64, object_nonce_id: &str, finder_username: &str) -> zeroize::Zeroizing<alloc::string::String> | Join request. The published client sends `liveId`, `objectId`, `finderUsername`, `scene` (2 for a viewer), and `objectNonceId`. It does not send `live_cookies` or `offline` on join. `finderUsername` there is `myacct[0].username` from Init; this probe still has only the anchor username from the card or square.
+fn wechat_protocol::join_live_json | fn(live_id: &str, object_id: u64, object_nonce_id: &str, finder_username: &str, userver_for_h5: &str) -> zeroize::Zeroizing<alloc::string::String> | Join request. The published client sends `liveId`, `objectId`, `finderUsername`, `scene` (2 for a viewer), and `objectNonceId`. It does not send `live_cookies` or `offline` on join. `finderUsername` there is `myacct[0].username` from Init; this probe still has only the anchor username from the card or square.
 fn wechat_protocol::json_business_ret | fn(bytes: &[u8]) -> core::option::Option<i64> | Business `Ret` from a transfer JSON body, when that field is an integer.
 fn wechat_protocol::json_key_schema | fn(bytes: &[u8]) -> alloc::vec::Vec<wechat_protocol::client::channels_live::shape::ChannelsLiveSchemaKey> | Paths and JSON types. Arrays contribute their first element only. Depth stops at 8 and the list stops at 300. A base64 string is typed `base64` with its text length. Values are not copied.
 fn wechat_protocol::live_comment_json | fn(text: &str) -> anyhow::Result<zeroize::Zeroizing<alloc::string::String>, (&'static [&'static str], &'static [&'static str])> | Refuses. `text` is not copied into the error. Known keys are [`LIVE_COMMENT_KNOWN_KEYS`]; the rest of `msg` is [`LIVE_COMMENT_MISSING_KEYS`].
 fn wechat_protocol::live_info_json | fn(live_id: &str) -> zeroize::Zeroizing<alloc::string::String> | Live info. The body is only `live_id`.
+fn wechat_protocol::live_init_json | fn() -> zeroize::Zeroizing<alloc::string::String> | Init body when the page URL adds no scene or context. `vsir.js` char 248628 posts `{name:"Init"}` with no data, and char 219265 fills an empty `finderBasereq` unless the page supplies scene, context_id, or entrance_id.
 fn wechat_protocol::live_like_json | fn(live_id: &str, object_id: u64, live_cookies: &str, count: u32) -> zeroize::Zeroizing<alloc::string::String> | Live like. `finder_username` is omitted: that key is only for the anchor. `count` and `accumulate_like_count` are decimal strings. Keys are written as evidenced; a key that already starts with an uppercase letter is not rewritten.
 fn wechat_protocol::live_msg_json | fn(live_id: &str, object_id: u64, object_nonce_id: &str, finder_username: &str, live_cookies: &str) -> zeroize::Zeroizing<alloc::string::String> | One live message pull. Same keys as join. No polling fields.
 fn wechat_protocol::live_object_json | fn(post: &wechat_protocol::client::channels::ChannelsPost, millis: u64) -> anyhow::Result<alloc::string::String> | Live-object detail. `pull_scene` is 1 and `finder_basereq.scene` is 142.
@@ -2258,6 +2265,7 @@ impl core::fmt::Debug for wechat_protocol::AccountStatus | impl | -
 impl core::fmt::Debug for wechat_protocol::AppAttachChunk | impl | -
 impl core::fmt::Debug for wechat_protocol::AppAttachRequest | impl | -
 impl core::fmt::Debug for wechat_protocol::AuthSnapshot | impl | -
+impl core::fmt::Debug for wechat_protocol::ChannelsInitFacts | impl | -
 impl core::fmt::Debug for wechat_protocol::ChannelsLiveCall | impl | -
 impl core::fmt::Debug for wechat_protocol::ChannelsLiveFailure | impl | -
 impl core::fmt::Debug for wechat_protocol::ChannelsLiveFlags | impl | -
@@ -2818,6 +2826,7 @@ struct wechat_protocol::AsyncAccountRequest | struct { private fields } | A sing
 struct wechat_protocol::AsyncPushConnection | struct { private fields } | Persistent asynchronous account notification connection backed by a pluggable [`crate::transport::ProtocolTransport`].
 struct wechat_protocol::AuthSnapshot | struct { public fields } | Raw accepted auth sections, retained only inside the encrypted account state. The update mask describes native application gates; presence alone does not mean an optional section changed active account credentials.
 struct wechat_protocol::AvatarBytes | struct { public fields } | MISSING DOC
+struct wechat_protocol::ChannelsInitFacts | struct { private fields } | Init reply facts. The username and `userverForH5` stay out of [`Debug`].
 struct wechat_protocol::ChannelsLiveFailure | struct { public fields } | Why a probe call failed, without the response body.
 struct wechat_protocol::ChannelsLiveFlags | struct { public fields } | Bool flags derived from a reply. No ids, names or addresses.
 struct wechat_protocol::ChannelsLiveMarked | struct { public fields } | Marks a probe failure that happened while building or reading the body.
