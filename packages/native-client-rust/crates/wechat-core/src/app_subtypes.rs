@@ -17,6 +17,8 @@ pub const MINI_PROGRAM: i32 = 33;
 pub const MINI_PROGRAM_ALTERNATE: i32 = 36;
 /// A Channels post (49/51).
 pub const CHANNELS_VIDEO: i32 = 51;
+/// A Channels live card (49/63).
+pub const CHANNELS_LIVE: i32 = 63;
 /// The notice a sender's client posts while it uploads a file (49/74).
 pub const FILE_UPLOAD_NOTICE: i32 = 74;
 /// The other file form (49/130). No sample of it has been seen on this platform.

@@ -1,5 +1,19 @@
 # Public API of the wechat-protocol crate (default features, x86_64-unknown-linux-gnu). Generated from rustdoc JSON; do not edit.
 # Run `pnpm interfaces` after changing the crate. Format: ITEM | SIGNATURE | DOC SUMMARY
+const wechat_protocol::FINDER_GET_COMMENT_DETAIL | wechat_protocol::client::channels_live::FinderRoute | Post detail. The existing playback request uses this route and scope.
+const wechat_protocol::FINDER_GET_COMMENT_LIST | wechat_protocol::client::channels_live::FinderRoute | Comment list. Its scope is `finderInteraction`.
+const wechat_protocol::FINDER_GET_LIVE_INFO | wechat_protocol::client::channels_live::FinderRoute | Live info for one live id.
+const wechat_protocol::FINDER_GET_LIVE_MSG | wechat_protocol::client::channels_live::FinderRoute | One live message pull. The probe does not poll.
+const wechat_protocol::FINDER_GET_LIVE_ONLINE_MEMBER | wechat_protocol::client::channels_live::FinderRoute | Online member list. Present so its scope is accepted; the probe does not call it.
+const wechat_protocol::FINDER_GET_PC_RECOMMEND | wechat_protocol::client::channels_live::FinderRoute | Live square. `pc_finderstream` is not part of this table.
+const wechat_protocol::FINDER_JOIN_LIVE | wechat_protocol::client::channels_live::FinderRoute | Join one live. A probe sends it only when join is explicitly allowed.
+const wechat_protocol::FINDER_LIKE_LIVE | wechat_protocol::client::channels_live::FinderRoute | Live like. The body keys are not in the route notes, so the probe does not send it.
+const wechat_protocol::FINDER_LIVE_USER_PAGE | wechat_protocol::client::channels_live::FinderRoute | Live user page. Present so its scope is accepted; the probe does not call it.
+const wechat_protocol::FINDER_POST_LIVE_MSG | wechat_protocol::client::channels_live::FinderRoute | Live comment. The body keys are not in the route notes, so the probe does not send it.
+const wechat_protocol::FINDER_ROUTES | &[wechat_protocol::client::channels_live::FinderRoute] | Every route the probe may name. No other cmd id is added.
+const wechat_protocol::FINDER_USER_PAGE | wechat_protocol::client::channels_live::FinderRoute | User page. Present so its scope is accepted; the probe does not call it.
+const wechat_protocol::LIVE_COMMENT_UNEVIDENCED_KEYS | &[&str] | The live comment body is not described by the route notes.
+const wechat_protocol::LIVE_LIKE_UNEVIDENCED_KEYS | &[&str] | Keys named for live like that the route notes do not contain.
 const wechat_protocol::MAX_CONTACT_REMARK_BYTES | usize | Longest personal remark accepted for submission, in UTF-8 bytes.
 const wechat_protocol::MAX_MESSAGE_BYTES | usize | MISSING DOC
 const wechat_protocol::ServiceRejected::SESSION_REJECTED | i32 | Code the session boundaries return when they no longer accept the account's credentials.
@@ -52,6 +66,9 @@ const wechat_protocol::sticker_send::STICKER_SEND_CHUNK | usize | Maximum native
 const wechat_protocol::sticker_upload::STICKER_UPLOAD_CHUNK_BYTES | usize | Maximum plaintext bytes carried by one direct sticker upload request.
 enum wechat_protocol::AccountInterrupted | #[non_exhaustive] enum | Why the account owner ended a request or a notification wait. This says nothing about whether bytes were sent; check [`NativeRequestNotSubmitted`](crate::NativeRequestNotSubmitted) for that.
 enum wechat_protocol::AccountLifecycle | enum | MISSING DOC
+enum wechat_protocol::ChannelsLiveCall | enum | One probe network call. Each variant is a single request.
+enum wechat_protocol::ChannelsLiveReply | enum | The one reply of [`ChannelsLiveCall`].
+enum wechat_protocol::ChannelsPageTarget | enum | Which page address a single geta8key request should authenticate.
 enum wechat_protocol::GroupMutation | enum | MISSING DOC
 enum wechat_protocol::LoginStatus | enum | MISSING DOC
 enum wechat_protocol::Service | #[non_exhaustive] enum | The response boundary that reported a non-zero service code.
@@ -149,13 +166,32 @@ field wechat_protocol::AuthSnapshot::response | alloc::vec::Vec<u8> | MISSING DO
 field wechat_protocol::AuthSnapshot::update_mask | u32 | MISSING DOC
 field wechat_protocol::AvatarBytes::bytes | alloc::vec::Vec<u8> | MISSING DOC
 field wechat_protocol::AvatarBytes::username | alloc::string::String | MISSING DOC
+field wechat_protocol::ChannelsLiveCall::Page::0 | wechat_protocol::client::channels_live::ChannelsPageTarget | -
+field wechat_protocol::ChannelsLiveCall::Transfer::json | zeroize::Zeroizing<alloc::string::String> | Finder JSON. May contain ids or cookies.
+field wechat_protocol::ChannelsLiveCall::Transfer::page | wechat_protocol::client::channels::ChannelsPage | Cached page.
+field wechat_protocol::ChannelsLiveCall::Transfer::route | wechat_protocol::client::channels_live::FinderRoute | Route, command and scope.
+field wechat_protocol::ChannelsLiveCall::Transfer::ticket | wechat_protocol::client::channels::ChannelsTicket | Cached ticket.
+field wechat_protocol::ChannelsLiveCall::Transfer::timeout | core::option::Option<core::time::Duration> | Transport deadline. `None` keeps the client's deadline.
+field wechat_protocol::ChannelsLiveFlags::has_live_cookies | bool | Live cookies were present.
+field wechat_protocol::ChannelsLiveFlags::has_live_info | bool | A live info object or a live id was present.
+field wechat_protocol::ChannelsLiveFlags::has_stream_url | bool | A stream address was present.
+field wechat_protocol::ChannelsLiveFlags::live_status_present | bool | A live status field was present.
+field wechat_protocol::ChannelsLiveFlags::stream_https | bool | That address uses `https`.
+field wechat_protocol::ChannelsLiveReply::Page::0 | wechat_protocol::client::channels::ChannelsPage | -
+field wechat_protocol::ChannelsLiveReply::Ticket::0 | wechat_protocol::client::channels::ChannelsTicket | -
+field wechat_protocol::ChannelsLiveReply::Transfer::0 | wechat_protocol::client::channels_live::ChannelsLiveTransfer | -
+field wechat_protocol::ChannelsLiveTransfer::base_ret | i32 | Outer base response code.
+field wechat_protocol::ChannelsLiveTransfer::transfer_status | i32 | Inner transfer status.
 field wechat_protocol::ChannelsMedia::cdn_file_size | core::option::Option<u64> | Byte length the reply advertises for the CDN copy, when present.
 field wechat_protocol::ChannelsMedia::duration_seconds | core::option::Option<u32> | Play length in seconds, when present.
 field wechat_protocol::ChannelsMedia::file_size | core::option::Option<u64> | Byte length the reply advertises for the video, when present.
 field wechat_protocol::ChannelsMedia::height | core::option::Option<u32> | Video height in pixels, when present.
 field wechat_protocol::ChannelsMedia::width | core::option::Option<u32> | Video width in pixels, when present.
+field wechat_protocol::ChannelsPageTarget::Post::0 | wechat_protocol::client::channels::ChannelsPost | -
 field wechat_protocol::ChannelsPost::nonce | alloc::string::String | The card's full `objectNonceId`; requests use its numeric prefix.
 field wechat_protocol::ChannelsPost::object_id | u64 | Post object ID from the card.
+field wechat_protocol::ChannelsSquareSummary::live_info_count | u64 | How many of those have live info.
+field wechat_protocol::ChannelsSquareSummary::object_count | u64 | How many objects were in the list.
 field wechat_protocol::ChannelsTicket::lifetime_seconds | core::option::Option<u64> | Seconds the ticket stays valid, when the reply says.
 field wechat_protocol::ContactLookup::contacts | alloc::vec::Vec<wechat_protocol::wire::ContactRecord> | MISSING DOC
 field wechat_protocol::ContactLookup::results | alloc::vec::Vec<i32> | MISSING DOC
@@ -185,6 +221,9 @@ field wechat_protocol::ContactSearchResult::target | wechat_protocol::client::co
 field wechat_protocol::DeviceProfile::client_version | i32 | MISSING DOC
 field wechat_protocol::DeviceProfile::device_id | alloc::vec::Vec<u8> | MISSING DOC
 field wechat_protocol::DeviceProfile::device_type | alloc::string::String | MISSING DOC
+field wechat_protocol::FinderRoute::cmdid | u64 | Command id sent as the inner message's third field.
+field wechat_protocol::FinderRoute::route | &'static str | CGI path sent as the inner message's first field.
+field wechat_protocol::FinderRoute::scope | &'static str | Scope sent as the outer message's seventh field.
 field wechat_protocol::FriendMessage::content | alloc::string::String | Verification greeting retained in this history entry.
 field wechat_protocol::FriendMessage::encrypted_username | alloc::string::String | Stored discovery alias, preserved independently of the row identity.
 field wechat_protocol::FriendMessage::message_type | i32 | Verification message type from the supported sync envelope.
@@ -1070,6 +1109,7 @@ fn wechat_protocol::AsyncAccountRequest::account | fn(&self) -> anyhow::Result<w
 fn wechat_protocol::AsyncAccountRequest::call_live_sync | async fn<F, C, O>(&mut self, request: alloc::vec::Vec<u8>, wait_timeout: core::time::Duration, before_submit: F, cancellation: C, retain_reply: O) -> anyhow::Result<alloc::vec::Vec<u8>> where F: core::ops::function::FnOnce() -> anyhow::Result<()> + wechat_protocol::transport::MaybeSend + 'static, C: core::future::future::Future<Output = ()> + wechat_protocol::transport::MaybeSend + 'static, O: core::ops::function::Fn(&[u8]) -> anyhow::Result<()> + wechat_protocol::transport::MaybeSend + wechat_protocol::transport::MaybeSync + 'static | Poll call notifications until a reply, `wait_timeout`, account shutdown or `cancellation` resolves. See [`NativeClient::call_live_sync_observed`].
 fn wechat_protocol::AsyncAccountRequest::call_rpc | async fn<F, O>(&mut self, route: wechat_protocol::calls::host_policy::CallHostRoute, request: alloc::vec::Vec<u8>, before_submit: F, retain_reply: O) -> anyhow::Result<alloc::vec::Vec<u8>> where F: core::ops::function::FnOnce() -> anyhow::Result<()> + wechat_protocol::transport::MaybeSend + 'static, O: core::ops::function::Fn(&[u8]) -> anyhow::Result<()> + wechat_protocol::transport::MaybeSend + wechat_protocol::transport::MaybeSync + 'static | Execute one call request, retaining the verified reply before its cookie is adopted. See [`NativeClient::call_rpc_observed`].
 fn wechat_protocol::AsyncAccountRequest::cdn_config | async fn(&mut self) -> anyhow::Result<wechat_protocol::media::CdnConfig> | Read the account's CDN configuration.
+fn wechat_protocol::AsyncAccountRequest::channels_live_call | async fn(&mut self, call: wechat_protocol::client::channels_live::ChannelsLiveCall) -> anyhow::Result<wechat_protocol::client::channels_live::ChannelsLiveReply> | Send one Channels live probe request.
 fn wechat_protocol::AsyncAccountRequest::channels_media | async fn(&mut self, post: &wechat_protocol::client::channels::ChannelsPost, ticket: &wechat_protocol::client::channels::ChannelsTicket, page: &wechat_protocol::client::channels::ChannelsPage) -> anyhow::Result<wechat_protocol::client::channels::ChannelsMedia> | Request a Channels post's detail and its single video's fresh playback material.
 fn wechat_protocol::AsyncAccountRequest::channels_page | async fn(&mut self, post: &wechat_protocol::client::channels::ChannelsPost) -> anyhow::Result<wechat_protocol::client::channels::ChannelsPage> | Request the authenticated page address for a Channels post. Submitted once.
 fn wechat_protocol::AsyncAccountRequest::channels_ticket | async fn(&mut self) -> anyhow::Result<wechat_protocol::client::channels::ChannelsTicket> | Request a new H5 ticket for Channels post lookups. Submitted once.
@@ -1129,10 +1169,21 @@ fn wechat_protocol::AsyncPushConnection::heartbeat | async fn(&mut self, cursor:
 fn wechat_protocol::AsyncPushConnection::poll | async fn(&mut self, timeout: core::time::Duration) -> anyhow::Result<core::option::Option<wechat_protocol::push::Notification>> | Wait up to `timeout` (at most 300s) for the next push notification while observing account shutdown and credential renewals promptly.
 fn wechat_protocol::AsyncPushConnection::send_sticker_chunk_raw | async fn(&mut self, chunk: &wechat_protocol::sticker_send::StickerSendChunk<'_>) -> anyhow::Result<alloc::vec::Vec<u8>> | Submit one journaled sticker probe or byte continuation on this long link, returning raw bytes for durable retention before validating.
 fn wechat_protocol::AsyncPushConnection::sync | async fn(&mut self, cursor: &[u8], scene: u32) -> anyhow::Result<wechat_protocol::wire::SyncBatch> | Fetch one NewSync page over this long-link connection (CGI 138 / command 121).
+fn wechat_protocol::ChannelsLiveMaterial::flags | fn(&self) -> wechat_protocol::client::channels_live::ChannelsLiveFlags | Flags only.
+fn wechat_protocol::ChannelsLiveMaterial::from_json | fn(bytes: &[u8]) -> Self | Read flags and secret strings. Values stay in this value.
+fn wechat_protocol::ChannelsLiveMaterial::live_cookies | fn(&self) -> &str | Live cookies, or empty.
+fn wechat_protocol::ChannelsLiveMaterial::live_id | fn(&self) -> &str | Live id, or empty.
+fn wechat_protocol::ChannelsLiveMaterial::stream_url | fn(&self) -> &str | Stream address, or empty.
+fn wechat_protocol::ChannelsLiveTransfer::json | fn(&self) -> &[u8] | Borrow the JSON. Callers must not copy it into a report.
 fn wechat_protocol::ChannelsMedia::decode_key | fn(&self) -> u64 | Seed of the prefix keystream.
 fn wechat_protocol::ChannelsMedia::transport | fn(&self) -> (&str, &str) | Address and token as returned, for building the download request.
 fn wechat_protocol::ChannelsPost::nonce_number | fn(&self) -> anyhow::Result<u64> | Numeric prefix of the nonce, before the first `_`.
 fn wechat_protocol::ChannelsPost::page_url | fn(&self) -> anyhow::Result<alloc::string::String> | The unsigned page address for the post, as the client builds it locally.
+fn wechat_protocol::ChannelsSquareHit::finder_username | fn(&self) -> &str | Finder username, or empty.
+fn wechat_protocol::ChannelsSquareHit::live_id | fn(&self) -> &str | Live id, or empty.
+fn wechat_protocol::ChannelsSquareHit::nonce | fn(&self) -> &str | Nonce text, or empty.
+fn wechat_protocol::ChannelsSquareHit::object_id | fn(&self) -> core::option::Option<u64> | Object id when it was a decimal integer.
+fn wechat_protocol::ChannelsSquareSummary::hits | fn(&self) -> &[wechat_protocol::client::channels_live::ChannelsSquareHit] | Hits in list order. Empty when the reply had no object list.
 fn wechat_protocol::ContactPrivacySettings::contact_flags | const fn(&self) -> u32 | Selected privacy bits in the canonical contact flag representation.
 fn wechat_protocol::ContactPrivacySettings::from_contact_flags | const fn(flags: u32) -> Self | Read privacy selections from contact flags while ignoring unrelated bits.
 fn wechat_protocol::ContactPrivacySettings::verify_flags | const fn(&self) -> u32 | Compact privacy value used when sending or accepting verification.
@@ -1155,6 +1206,7 @@ fn wechat_protocol::NativeClient::call_rpc | async fn(&self, route: wechat_proto
 fn wechat_protocol::NativeClient::call_rpc_guarded | #[cfg(not(target_arch = \"wasm32\"))] async fn<F>(&self, route: wechat_protocol::calls::host_policy::CallHostRoute, request: alloc::vec::Vec<u8>, before_submit: F) -> anyhow::Result<alloc::vec::Vec<u8>> where F: core::ops::function::FnOnce() -> anyhow::Result<()> + core::marker::Send + 'static | Recheck account lifetime and caller authority immediately before transport handoff. A returned error must not be interpreted as proof of no submission.
 fn wechat_protocol::NativeClient::call_rpc_observed | #[cfg(not(target_arch = \"wasm32\"))] async fn<F, O>(&self, route: wechat_protocol::calls::host_policy::CallHostRoute, request: alloc::vec::Vec<u8>, before_submit: F, retain_reply: O) -> anyhow::Result<alloc::vec::Vec<u8>> where F: core::ops::function::FnOnce() -> anyhow::Result<()> + core::marker::Send + 'static, O: core::ops::function::Fn(&[u8]) -> anyhow::Result<()> + core::marker::Send + core::marker::Sync + 'static | Retain a verified call reply before adopting its cookie or returning it to the calling runtime. The callback must protect these account-specific bytes, must not log them, and must not reenter this client. Failure is an uncertain submitted operation, not permission to submit another request.
 fn wechat_protocol::NativeClient::cdn_config | async fn(&self) -> anyhow::Result<wechat_protocol::media::CdnConfig> | MISSING DOC
+fn wechat_protocol::NativeClient::channels_live_call | async fn(&self, call: wechat_protocol::client::channels_live::ChannelsLiveCall) -> anyhow::Result<wechat_protocol::client::channels_live::ChannelsLiveReply> | Send exactly one Channels live probe request.
 fn wechat_protocol::NativeClient::channels_media | async fn(&self, post: &wechat_protocol::client::channels::ChannelsPost, ticket: &wechat_protocol::client::channels::ChannelsTicket, page: &wechat_protocol::client::channels::ChannelsPage) -> anyhow::Result<wechat_protocol::client::channels::ChannelsMedia> | Request a Channels post's detail and return its single video's fresh playback material. Submitted once.
 fn wechat_protocol::NativeClient::channels_page | async fn(&self, post: &wechat_protocol::client::channels::ChannelsPost) -> anyhow::Result<wechat_protocol::client::channels::ChannelsPage> | Request the authenticated page address for a Channels post. Submitted once.
 fn wechat_protocol::NativeClient::channels_ticket | async fn(&self) -> anyhow::Result<wechat_protocol::client::channels::ChannelsTicket> | Request a new H5 ticket for Channels post lookups. Submitted once, without renewal or retry.
@@ -1528,8 +1580,18 @@ fn wechat_protocol::forward::validate_location_xml | fn(raw_xml: &str) -> anyhow
 fn wechat_protocol::group_detail_request | fn(state: &wechat_protocol::client::AccountState, group: &str) -> anyhow::Result<alloc::vec::Vec<u8>> | MISSING DOC
 fn wechat_protocol::group_inventory_request | fn(state: &wechat_protocol::client::AccountState, cursor: &[u8]) -> anyhow::Result<alloc::vec::Vec<u8>> | MISSING DOC
 fn wechat_protocol::group_mutation_requests | fn(state: &wechat_protocol::client::AccountState, action: &wechat_protocol::client::group_mutation::GroupMutation, minimized: bool) -> anyhow::Result<alloc::vec::Vec<wechat_protocol::client::group_mutation::GroupRpc>> | Steps are separate requests. An uncertain step must stop the entire flow. A known cleanup rejection can be retained while a later quit is attempted.
+fn wechat_protocol::h5_auth_scope_names | fn(bytes: &[u8]) -> anyhow::Result<alloc::vec::Vec<alloc::string::String>> | Scope names from a ticket reply. Paths, command ids and the ticket are not returned.
 fn wechat_protocol::is_retryable_login_poll_error | fn(error: &anyhow::Error) -> bool | Polling an issued login challenge is repeatable. This does not authorize retrying QR creation, credential exchange, sends or rejected authentication.
 fn wechat_protocol::is_session_rejected | fn(error: &anyhow::Error) -> bool | True when the error shows that the service no longer accepts the account's session: a [`ServiceRejected`] for which [`ServiceRejected::is_session_rejected`] holds, or an [`OpenImServiceError`](crate::OpenImServiceError) with the same code.
+fn wechat_protocol::join_live_json | fn(live_id: &str, object_id: u64, object_nonce_id: &str, finder_username: &str, live_cookies: &str) -> zeroize::Zeroizing<alloc::string::String> | Join request. Keys are exactly those named for join.
+fn wechat_protocol::json_business_ret | fn(bytes: &[u8]) -> core::option::Option<i64> | Business `Ret` from a transfer JSON body, when that field is an integer.
+fn wechat_protocol::json_key_schema | fn(bytes: &[u8]) -> alloc::vec::Vec<(alloc::string::String, &'static str)> | Paths and JSON types. Arrays contribute their first element only. Depth stops at 8 and the list stops at 300. Values are not copied.
+fn wechat_protocol::live_comment_json | fn(text: &str) -> anyhow::Result<zeroize::Zeroizing<alloc::string::String>, &'static [&'static str]> | Refuses. `text` is accepted so a later evidenced body can send it unchanged. The notes do not name the body, so nothing is built and `text` is not copied into the error.
+fn wechat_protocol::live_info_json | fn(live_id: &str) -> zeroize::Zeroizing<alloc::string::String> | Live info. The body is only `live_id`.
+fn wechat_protocol::live_like_json | fn() -> anyhow::Result<zeroize::Zeroizing<alloc::string::String>, &'static [&'static str]> | Refuses. The route notes do not contain these body keys.
+fn wechat_protocol::live_msg_json | fn(live_id: &str, object_id: u64, object_nonce_id: &str, finder_username: &str, live_cookies: &str) -> zeroize::Zeroizing<alloc::string::String> | One live message pull. Same keys as join. No polling fields.
+fn wechat_protocol::live_object_json | fn(post: &wechat_protocol::client::channels::ChannelsPost, millis: u64) -> anyhow::Result<alloc::string::String> | Live-object detail. `pull_scene` is 1 and `finder_basereq.scene` is 142.
+fn wechat_protocol::live_square_json | fn(millis: u64) -> anyhow::Result<alloc::string::String> | Live square. No `is_security_check`: that native field is unknown.
 fn wechat_protocol::login_lan_error_reason | fn(error: &anyhow::Error) -> core::option::Option<&'static str> | MISSING DOC
 fn wechat_protocol::media::AsyncDownloadSink::flush | provided fn<'a>(&'a mut self) -> wechat_protocol::transport::TransportFuture<'a, anyhow::Result<()>> | Flush any buffered bytes once all decrypted chunks have been written.
 fn wechat_protocol::media::AsyncDownloadSink::write_all | required fn<'a>(&'a mut self, buf: &'a [u8]) -> wechat_protocol::transport::TransportFuture<'a, anyhow::Result<()>> | Append every byte in `buf` to the sink. Callers never pass an empty `buf`.
@@ -1639,6 +1701,7 @@ fn wechat_protocol::ordinary_identity | fn(value: &str) -> anyhow::Result<()> | 
 fn wechat_protocol::pat::decode_send_pat_response | fn(reply: &[u8]) -> anyhow::Result<wechat_protocol::pat::SendPatResponse> | Read the result code, the server-filled pat sysmsg XML and the pat's server message ID from a `sendpat` reply. Fields 4 and 6, whose meaning is unknown, are checked for type and otherwise ignored.
 fn wechat_protocol::pat::pat_client_id | fn(chat: &str, anchor_created_at: u32, anchor_local_id: u32, sent_at_ms: u64) -> alloc::string::String | The client ID the official client sends: the chat, the stored create time (seconds) and local ID of the message whose avatar was clicked, and the send time in milliseconds, joined by `_`.
 fn wechat_protocol::pat::send_pat_request | fn(state: &wechat_protocol::client::AccountState, chat: &str, patted: &str, client_id: &str) -> anyhow::Result<alloc::vec::Vec<u8>> | Build the CGI 849 `sendpat` request: sender (this account), chat, patted member, client ID and a zero field 6, as the official Linux client sends. `chat` is the peer in a direct chat and the chatroom in a group.
+fn wechat_protocol::post_fields_json | fn(post: &wechat_protocol::client::channels::ChannelsPost, millis: u64) -> anyhow::Result<alloc::string::String> | Playback detail JSON (`pull_scene` 6, `finder_basereq.scene` 140).
 fn wechat_protocol::protobuf::base_code | fn(fields: &[wechat_protocol::protobuf::Field]) -> anyhow::Result<i32> | MISSING DOC
 fn wechat_protocol::protobuf::buffer | fn(value: &[u8]) -> alloc::vec::Vec<u8> | MISSING DOC
 fn wechat_protocol::protobuf::bytes | fn(number: u32, value: &[u8]) -> alloc::vec::Vec<u8> | MISSING DOC
@@ -1664,6 +1727,7 @@ fn wechat_protocol::silk::encode | #[cfg(feature = \"voice-silk\")] fn(pcm: &[i1
 fn wechat_protocol::silk::is_silk | fn(input: &[u8]) -> bool | Returns true when `input` begins with a WeChat SILK v3 header (either with its leading byte prefix or bare `#!SILK_V3`).
 fn wechat_protocol::silk::validate_framing | fn(input: &[u8]) -> anyhow::Result<u32> | Validate a WeChat-prefixed `#!SILK_V3` stream's header, packet lengths and duration bounds, returning the total duration in milliseconds.
 fn wechat_protocol::silk::wav | fn(pcm: &[i16]) -> anyhow::Result<alloc::vec::Vec<u8>> | Wrap mono 16 kHz signed 16-bit PCM samples in an uncompressed RIFF/WAVE container.
+fn wechat_protocol::square_summary | fn(bytes: &[u8]) -> wechat_protocol::client::channels_live::ChannelsSquareSummary | Count objects and live info, and keep ids inside [`ChannelsSquareHit`].
 fn wechat_protocol::sticker_packs::decode_sticker_pack_acquisition | fn(raw: &[u8]) -> anyhow::Result<wechat_protocol::media::MediaDescriptor> | Decode the response-bound file-ID, AES key and exact plaintext archive size. The result contains credentials and must not appear in logs or public results.
 fn wechat_protocol::sticker_packs::decode_sticker_pack_captions | fn(raw: &[u8]) -> anyhow::Result<wechat_protocol::sticker_packs::StickerPackCaptions> | Decode captions by MD5/language rather than assuming positional correspondence.
 fn wechat_protocol::sticker_packs::decode_sticker_pack_detail | fn(raw: &[u8], expected: &str) -> anyhow::Result<wechat_protocol::sticker_packs::StickerPackDetail> | Decode a detail and its per-item extension, checking requested product identity.
@@ -1758,6 +1822,9 @@ impl core::clone::Clone for wechat_protocol::AppAttachChunk | impl | -
 impl core::clone::Clone for wechat_protocol::AppAttachRequest | impl | -
 impl core::clone::Clone for wechat_protocol::AuthSnapshot | impl | -
 impl core::clone::Clone for wechat_protocol::AvatarBytes | impl | -
+impl core::clone::Clone for wechat_protocol::ChannelsLiveFlags | impl | -
+impl core::clone::Clone for wechat_protocol::ChannelsPage | impl | -
+impl core::clone::Clone for wechat_protocol::ChannelsPageTarget | impl | -
 impl core::clone::Clone for wechat_protocol::ChannelsPost | impl | -
 impl core::clone::Clone for wechat_protocol::ChannelsTicket | impl | -
 impl core::clone::Clone for wechat_protocol::ContactLookup | impl | -
@@ -1769,6 +1836,7 @@ impl core::clone::Clone for wechat_protocol::ContactRequestTarget | impl | -
 impl core::clone::Clone for wechat_protocol::ContactRpc | impl | -
 impl core::clone::Clone for wechat_protocol::ContactSearchResult | impl | -
 impl core::clone::Clone for wechat_protocol::DeviceProfile | impl | -
+impl core::clone::Clone for wechat_protocol::FinderRoute | impl | -
 impl core::clone::Clone for wechat_protocol::FriendMessage | impl | -
 impl core::clone::Clone for wechat_protocol::GroupDetail | impl | -
 impl core::clone::Clone for wechat_protocol::GroupMemberPinyin | impl | -
@@ -1929,9 +1997,11 @@ impl core::cmp::Eq for wechat_protocol::AccountLifecycle | impl | -
 impl core::cmp::Eq for wechat_protocol::AccountStatus | impl | -
 impl core::cmp::Eq for wechat_protocol::AppAttachChunk | impl | -
 impl core::cmp::Eq for wechat_protocol::AppAttachRequest | impl | -
+impl core::cmp::Eq for wechat_protocol::ChannelsLiveFlags | impl | -
 impl core::cmp::Eq for wechat_protocol::ChannelsPost | impl | -
 impl core::cmp::Eq for wechat_protocol::ContactPrivacyReply | impl | -
 impl core::cmp::Eq for wechat_protocol::ContactPrivacySettings | impl | -
+impl core::cmp::Eq for wechat_protocol::FinderRoute | impl | -
 impl core::cmp::Eq for wechat_protocol::GroupMemberPinyin | impl | -
 impl core::cmp::Eq for wechat_protocol::GroupMemberResult | impl | -
 impl core::cmp::Eq for wechat_protocol::GroupMutation | impl | -
@@ -2020,9 +2090,11 @@ impl core::cmp::PartialEq for wechat_protocol::AccountLifecycle | impl | -
 impl core::cmp::PartialEq for wechat_protocol::AccountStatus | impl | -
 impl core::cmp::PartialEq for wechat_protocol::AppAttachChunk | impl | -
 impl core::cmp::PartialEq for wechat_protocol::AppAttachRequest | impl | -
+impl core::cmp::PartialEq for wechat_protocol::ChannelsLiveFlags | impl | -
 impl core::cmp::PartialEq for wechat_protocol::ChannelsPost | impl | -
 impl core::cmp::PartialEq for wechat_protocol::ContactPrivacyReply | impl | -
 impl core::cmp::PartialEq for wechat_protocol::ContactPrivacySettings | impl | -
+impl core::cmp::PartialEq for wechat_protocol::FinderRoute | impl | -
 impl core::cmp::PartialEq for wechat_protocol::GroupMemberPinyin | impl | -
 impl core::cmp::PartialEq for wechat_protocol::GroupMemberResult | impl | -
 impl core::cmp::PartialEq for wechat_protocol::GroupMutation | impl | -
@@ -2114,6 +2186,7 @@ impl core::convert::From<wechat_protocol::sticker_id::StickerPackId> for wechat_
 impl core::convert::TryFrom<alloc::string::String> for wechat_protocol::StickerId | impl | -
 impl core::convert::TryFrom<alloc::string::String> for wechat_protocol::StickerPackId | impl | -
 impl core::default::Default for wechat_protocol::AuthSnapshot | impl | -
+impl core::default::Default for wechat_protocol::ChannelsLiveFlags | impl | -
 impl core::default::Default for wechat_protocol::ContactPrivacySettings | impl | -
 impl core::default::Default for wechat_protocol::NativeOptions | impl | -
 impl core::default::Default for wechat_protocol::calls::rudp::RudpAckTracker | impl | -
@@ -2157,14 +2230,23 @@ impl core::fmt::Debug for wechat_protocol::AccountStatus | impl | -
 impl core::fmt::Debug for wechat_protocol::AppAttachChunk | impl | -
 impl core::fmt::Debug for wechat_protocol::AppAttachRequest | impl | -
 impl core::fmt::Debug for wechat_protocol::AuthSnapshot | impl | -
+impl core::fmt::Debug for wechat_protocol::ChannelsLiveCall | impl | -
+impl core::fmt::Debug for wechat_protocol::ChannelsLiveFlags | impl | -
+impl core::fmt::Debug for wechat_protocol::ChannelsLiveMaterial | impl | -
+impl core::fmt::Debug for wechat_protocol::ChannelsLiveReply | impl | -
+impl core::fmt::Debug for wechat_protocol::ChannelsLiveTransfer | impl | -
 impl core::fmt::Debug for wechat_protocol::ChannelsMedia | impl | -
 impl core::fmt::Debug for wechat_protocol::ChannelsPage | impl | -
+impl core::fmt::Debug for wechat_protocol::ChannelsPageTarget | impl | -
 impl core::fmt::Debug for wechat_protocol::ChannelsPost | impl | -
+impl core::fmt::Debug for wechat_protocol::ChannelsSquareHit | impl | -
+impl core::fmt::Debug for wechat_protocol::ChannelsSquareSummary | impl | -
 impl core::fmt::Debug for wechat_protocol::ChannelsTicket | impl | -
 impl core::fmt::Debug for wechat_protocol::ContactPrivacyReply | impl | -
 impl core::fmt::Debug for wechat_protocol::ContactPrivacySettings | impl | -
 impl core::fmt::Debug for wechat_protocol::ContactRequestReply | impl | -
 impl core::fmt::Debug for wechat_protocol::DeviceProfile | impl | -
+impl core::fmt::Debug for wechat_protocol::FinderRoute | impl | -
 impl core::fmt::Debug for wechat_protocol::GroupMemberPinyin | impl | -
 impl core::fmt::Debug for wechat_protocol::Heartbeat | impl | -
 impl core::fmt::Debug for wechat_protocol::LoginAttempt | impl | -
@@ -2293,7 +2375,9 @@ impl core::hash::Hash for wechat_protocol::StickerId | impl | -
 impl core::hash::Hash for wechat_protocol::StickerPackId | impl | -
 impl core::marker::Copy for wechat_protocol::AccountInterrupted | impl | -
 impl core::marker::Copy for wechat_protocol::AccountLifecycle | impl | -
+impl core::marker::Copy for wechat_protocol::ChannelsLiveFlags | impl | -
 impl core::marker::Copy for wechat_protocol::ContactPrivacySettings | impl | -
+impl core::marker::Copy for wechat_protocol::FinderRoute | impl | -
 impl core::marker::Copy for wechat_protocol::LoginStatus | impl | -
 impl core::marker::Copy for wechat_protocol::OpenImServiceError | impl | -
 impl core::marker::Copy for wechat_protocol::Service | impl | -
@@ -2345,9 +2429,11 @@ impl core::marker::StructuralPartialEq for wechat_protocol::AccountLifecycle | i
 impl core::marker::StructuralPartialEq for wechat_protocol::AccountStatus | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::AppAttachChunk | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::AppAttachRequest | impl | -
+impl core::marker::StructuralPartialEq for wechat_protocol::ChannelsLiveFlags | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::ChannelsPost | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::ContactPrivacyReply | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::ContactPrivacySettings | impl | -
+impl core::marker::StructuralPartialEq for wechat_protocol::FinderRoute | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::GroupMemberPinyin | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::GroupMemberResult | impl | -
 impl core::marker::StructuralPartialEq for wechat_protocol::GroupMutation | impl | -
@@ -2694,9 +2780,14 @@ struct wechat_protocol::AsyncAccountRequest | struct { private fields } | A sing
 struct wechat_protocol::AsyncPushConnection | struct { private fields } | Persistent asynchronous account notification connection backed by a pluggable [`crate::transport::ProtocolTransport`].
 struct wechat_protocol::AuthSnapshot | struct { public fields } | Raw accepted auth sections, retained only inside the encrypted account state. The update mask describes native application gates; presence alone does not mean an optional section changed active account credentials.
 struct wechat_protocol::AvatarBytes | struct { public fields } | MISSING DOC
+struct wechat_protocol::ChannelsLiveFlags | struct { public fields } | Bool flags derived from a reply. No ids, names or addresses.
+struct wechat_protocol::ChannelsLiveMaterial | struct { private fields } | Live id, cookies and stream address from one reply.
+struct wechat_protocol::ChannelsLiveTransfer | struct { private fields } | Status codes and the transfer JSON. The JSON is redacted in [`Debug`].
 struct wechat_protocol::ChannelsMedia | struct { private fields } | Fresh playback material for a post's single video, kept together as returned.
 struct wechat_protocol::ChannelsPage | struct (_) | The authenticated page address for one post. Credential material, not a share link.
 struct wechat_protocol::ChannelsPost | struct { public fields } | A post this client may resolve: its object ID and the card's full nonce.
+struct wechat_protocol::ChannelsSquareHit | struct { private fields } | One live-square object, kept only so a later probe can address it.
+struct wechat_protocol::ChannelsSquareSummary | struct { private fields } | Counts from a live-square reply, plus the cached hits.
 struct wechat_protocol::ChannelsTicket | struct { private fields } | A current H5 ticket for the transfer proxy.
 struct wechat_protocol::ContactLookup | struct { public fields } | MISSING DOC
 struct wechat_protocol::ContactPrivacyReply | struct { public fields } | Authenticated privacy results, correlated with each submitted change.
@@ -2707,6 +2798,7 @@ struct wechat_protocol::ContactRequestTarget | struct { public fields } | Resolv
 struct wechat_protocol::ContactRpc | struct { public fields } | A prepared contact operation; raw bytes contain tickets and require protected storage.
 struct wechat_protocol::ContactSearchResult | struct { public fields } | A discovery match. Display text is the submitted query, not an inferred server nickname.
 struct wechat_protocol::DeviceProfile | struct { public fields } | MISSING DOC
+struct wechat_protocol::FinderRoute | struct { public fields } | One Channels H5 transfer route.
 struct wechat_protocol::FriendMessage | struct { public fields } | Decoded verification data. Contains tickets; never expose it directly in HTTP or logs.
 struct wechat_protocol::GroupDetail | struct { public fields } | MISSING DOC
 struct wechat_protocol::GroupMemberPinyin | #[non_exhaustive] struct { public fields } | Server-supplied nickname phonetic fields (`PYInitial`, `QuanPin`) for a member returned by `CreateChatRoom` (CGI 119) or `AddChatRoomMember` (CGI 120).
@@ -2908,6 +3000,14 @@ variant wechat_protocol::AccountInterrupted::Transferred | - | The credentials w
 variant wechat_protocol::AccountLifecycle::Active | - | MISSING DOC
 variant wechat_protocol::AccountLifecycle::Stopped | - | MISSING DOC
 variant wechat_protocol::AccountLifecycle::Transferred | - | MISSING DOC
+variant wechat_protocol::ChannelsLiveCall::Page | (wechat_protocol::client::channels_live::ChannelsPageTarget) | Authenticated page address (CGI 233).
+variant wechat_protocol::ChannelsLiveCall::Ticket | - | H5 ticket (CGI 5805).
+variant wechat_protocol::ChannelsLiveCall::Transfer | { public fields } | One H5 transfer (CGI 6673).
+variant wechat_protocol::ChannelsLiveReply::Page | (wechat_protocol::client::channels::ChannelsPage) | A new page address.
+variant wechat_protocol::ChannelsLiveReply::Ticket | (wechat_protocol::client::channels::ChannelsTicket) | A new ticket.
+variant wechat_protocol::ChannelsLiveReply::Transfer | (wechat_protocol::client::channels_live::ChannelsLiveTransfer) | A transfer whose JSON stays inside the value.
+variant wechat_protocol::ChannelsPageTarget::Home | - | The Channels home page named by the published web app.
+variant wechat_protocol::ChannelsPageTarget::Post | (wechat_protocol::client::channels::ChannelsPost) | The post card's own page.
 variant wechat_protocol::GroupMutation::AddMembers | { public fields } | MISSING DOC
 variant wechat_protocol::GroupMutation::ClearAnnouncement | { public fields } | MISSING DOC
 variant wechat_protocol::GroupMutation::Create | { public fields } | MISSING DOC

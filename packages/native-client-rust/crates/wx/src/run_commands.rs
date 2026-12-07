@@ -693,6 +693,7 @@ pub(crate) async fn dispatch(
             return messages(r, settings, command, output, count_send).await
         }
         Command::Tokens { command } => tokens(r, command).await?,
+        Command::Dev { command } => dev_cli::run(r, command).await?,
         Command::Events {
             command,
             after,

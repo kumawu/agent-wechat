@@ -13,6 +13,15 @@ request AddCustomStickerRequest.source.preparationId | string, required, when ki
 request CallTicketRequest | object, rejects unknown fields | Request body for issuing a short-lived single-use browser WebSocket ticket.
 request CallTicketRequest.callId | string, nullable | Required when `socket` is `media`; omitted when `socket` is `control`.
 request CallTicketRequest.socket | string, required, values control|media | Which calls WebSocket this ticket authorizes.
+request ChannelsLiveProbeRequest | object, rejects unknown fields | What the probe should read or attempt.
+request ChannelsLiveProbeRequest.allowJoin | boolean, default false | Required before `live-join` is sent.
+request ChannelsLiveProbeRequest.allowWrite | boolean, default false | Required before `live-like` or `live-comment` is considered.
+request ChannelsLiveProbeRequest.chatId | string, nullable, default null | Chat id of a stored Channels card. Omit for `live-square` and `fromSquare`.
+request ChannelsLiveProbeRequest.count | integer, nullable, min 0, format uint32, default null | Like count. A value above 5 is refused.
+request ChannelsLiveProbeRequest.fromSquare | integer, nullable, min 0, format uint32, default null | Index into live ids cached by the last `live-square` in this process.
+request ChannelsLiveProbeRequest.kind | string, required | `post-fields`, `live-object`, `live-info`, `live-stream`, `live-join`, `live-msg`, `live-like`, `live-comment`, or `live-square`.
+request ChannelsLiveProbeRequest.messageId | string, nullable, default null | Message id of a stored Channels card.
+request ChannelsLiveProbeRequest.text | string, nullable, default null | Comment text, at most 50 characters. It is never returned.
 request ContactCardSendRequest | object | Send a native WeChat contact card to a chat.
 request ContactCardSendRequest.contactId | string, required | Contact username to share (`"self"` for the signed-in account, a `wxid_*` contact, or a `gh_*` Official Account).
 request ContactCardSendRequest.kind | string, required, values contact_card | contact_card: Send a contact card for the signed-in account, a contact, or an Official Account
@@ -297,6 +306,27 @@ response CallTicketResponse.expiresAt | integer, required, format int64 | Unix t
 response CallTicketResponse.expiresInSeconds | integer, required, min 0, format uint32 | Ticket lifetime in seconds from issuance.
 response CallTicketResponse.socket | string, required, values control|media | Which calls WebSocket this ticket authorizes.
 response CallTicketResponse.ticket | string, required | Opaque single-use ticket to pass as `?ticket=` on the matching WebSocket URL. Do not log it.
+response ChannelsLiveProbeReport | object | Redacted probe result.
+response ChannelsLiveProbeReport.baseRet | integer, required, nullable, format int32 | Outer base response code. Null when this call sent no transfer.
+response ChannelsLiveProbeReport.cmdid | integer, required, min 0, format uint64 | Command id from the route table.
+response ChannelsLiveProbeReport.flags | object, required | Derived flags.
+response ChannelsLiveProbeReport.flags.hasLiveCookies | boolean, required | Live cookies were present.
+response ChannelsLiveProbeReport.flags.hasLiveInfo | boolean, required | A live info object or a live id was present.
+response ChannelsLiveProbeReport.flags.hasStreamUrl | boolean, required | A stream address was present.
+response ChannelsLiveProbeReport.flags.liveStatusPresent | boolean, required | A live status field was present.
+response ChannelsLiveProbeReport.flags.streamHttps | boolean, required | That address uses https.
+response ChannelsLiveProbeReport.jsonRet | integer, required, nullable, format int64 | Business Ret from the JSON body, when it is an integer.
+response ChannelsLiveProbeReport.keys | array of object, required | Paths and types from the JSON body.
+response ChannelsLiveProbeReport.keys[] | object | One JSON path and its type. Values are not included.
+response ChannelsLiveProbeReport.keys[].path | string, required | Path such as `object.live_info`.
+response ChannelsLiveProbeReport.keys[].type | string, required | JSON type: object, array, string, number, boolean, or null.
+response ChannelsLiveProbeReport.kind | string, required | Probe kind.
+response ChannelsLiveProbeReport.liveElementNames | array of string, nullable | Child element names under `finderLive`. Omitted for other cards.
+response ChannelsLiveProbeReport.liveInfoCount | integer, nullable, min 0, format uint64 | How many of those objects have live info.
+response ChannelsLiveProbeReport.objectCount | integer, nullable, min 0, format uint64 | Objects in a live-square reply.
+response ChannelsLiveProbeReport.route | string, required | CGI path for this kind.
+response ChannelsLiveProbeReport.scope | string, required | H5 scope for this route.
+response ChannelsLiveProbeReport.transferStatus | integer, required, nullable, format int32 | Inner transfer status. Null when this call sent no transfer.
 response CustomSticker | object | One saved custom sticker read from the official profile.
 response CustomSticker.caption | string, required, nullable | Optional official caption, not an editable local label.
 response CustomSticker.id | string, required | Official content identity.
@@ -1899,6 +1929,7 @@ route POST /v1/accounts/{a}/contact-sync | scope read, response untyped, status 
 route POST /v1/accounts/{a}/contacts/lookup | scope read, request ContactLookupRequest, response untyped | Look up one or two contacts by ID live on WeChat, without saving the result.
 route POST /v1/accounts/{a}/contacts/{id}/refresh | scope read, response untyped, status 202, sdk response NativeOperation | Ask WeChat for the latest contact details and privacy. Poll the returned operation.
 route POST /v1/accounts/{a}/custom-stickers | scope send, idempotency key required, request AddCustomStickerRequest, response MediaJob, status 202, sdk request AddCustomStickerRequest, sdk response MediaJob | Save a prepared or received sticker asynchronously without sending a message.
+route POST /v1/accounts/{a}/dev/channels-live-probe | scope admin, request ChannelsLiveProbeRequest, response ChannelsLiveProbeReport | Channels live probe. Names and status codes only. Off unless enabled.
 route POST /v1/accounts/{a}/disconnect | scope login, response untyped | Close the connection to WeChat but keep the saved login trust.
 route POST /v1/accounts/{a}/downloads | scope varies, request MessageDownloadRequest, response MessageDownload, status 202, sdk request MessageDownloadRequest, sdk response MessageDownload | Create an ephemeral download bundle for selected messages and retrieve any missing attachments. Scope: Needs read; selecting messages with media attachments also needs media.
 route POST /v1/accounts/{a}/downloads/preview | scope varies, request MessageDownloadRequest, response MessageDownloadPreview, sdk request MessageDownloadRequest, sdk response MessageDownloadPreview | Preview files, resolved variants, fallbacks and likely size for downloading selected messages without starting transfers. Scope: Needs read; selecting messages with media attachments also needs media.

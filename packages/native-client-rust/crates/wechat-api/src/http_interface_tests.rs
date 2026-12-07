@@ -42,6 +42,8 @@ macro_rules! payloads {
 }
 
 payloads! {
+    "ChannelsLiveProbeRequest" => wechat_core::ChannelsLiveProbeRequest,
+    "ChannelsLiveProbeReport" => wechat_core::ChannelsLiveProbeReport,
     "AddCustomStickerRequest" => wechat_core::AddCustomStickerRequest,
     "MoveCustomStickerRequest" => wechat_core::MoveCustomStickerRequest,
     "StickerDownloadRequest" => wechat_core::StickerDownloadRequest,
@@ -543,6 +545,10 @@ const TAGS: &[(&str, &str)] = &[
         "Voice and video calls. The two sockets are described in asyncapi.json.",
     ),
     ("contacts", "Saved contacts and their avatars."),
+    (
+        "dev",
+        "Development probes. They answer only when the daemon was started with the matching switch.",
+    ),
     ("events", "The replayable event log and stream."),
     ("groups", "Saved groups, their members and group changes."),
     ("media", "Uploads, media assets, downloads and jobs."),

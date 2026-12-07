@@ -1035,6 +1035,223 @@
         ],
         "type": "object"
       },
+      "ChannelsLiveFlagsReport": {
+        "description": "Bool flags. No ids, names, cookies, or addresses.",
+        "properties": {
+          "hasLiveCookies": {
+            "description": "Live cookies were present.",
+            "type": "boolean"
+          },
+          "hasLiveInfo": {
+            "description": "A live info object or a live id was present.",
+            "type": "boolean"
+          },
+          "hasStreamUrl": {
+            "description": "A stream address was present.",
+            "type": "boolean"
+          },
+          "liveStatusPresent": {
+            "description": "A live status field was present.",
+            "type": "boolean"
+          },
+          "streamHttps": {
+            "description": "That address uses https.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "hasLiveInfo",
+          "hasStreamUrl",
+          "streamHttps",
+          "hasLiveCookies",
+          "liveStatusPresent"
+        ],
+        "type": "object"
+      },
+      "ChannelsLiveKey": {
+        "description": "One JSON path and its type. Values are not included.",
+        "properties": {
+          "path": {
+            "description": "Path such as `object.live_info`.",
+            "type": "string"
+          },
+          "type": {
+            "description": "JSON type: object, array, string, number, boolean, or null.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "type"
+        ],
+        "type": "object"
+      },
+      "ChannelsLiveProbeReport": {
+        "description": "Redacted probe result.",
+        "properties": {
+          "baseRet": {
+            "description": "Outer base response code. Null when this call sent no transfer.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "cmdid": {
+            "description": "Command id from the route table.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "flags": {
+            "$ref": "#/components/schemas/ChannelsLiveFlagsReport",
+            "description": "Derived flags."
+          },
+          "jsonRet": {
+            "description": "Business Ret from the JSON body, when it is an integer.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "keys": {
+            "description": "Paths and types from the JSON body.",
+            "items": {
+              "$ref": "#/components/schemas/ChannelsLiveKey"
+            },
+            "type": "array"
+          },
+          "kind": {
+            "description": "Probe kind.",
+            "type": "string"
+          },
+          "liveElementNames": {
+            "description": "Child element names under `finderLive`. Omitted for other cards.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "liveInfoCount": {
+            "description": "How many of those objects have live info.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "objectCount": {
+            "description": "Objects in a live-square reply.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "route": {
+            "description": "CGI path for this kind.",
+            "type": "string"
+          },
+          "scope": {
+            "description": "H5 scope for this route.",
+            "type": "string"
+          },
+          "transferStatus": {
+            "description": "Inner transfer status. Null when this call sent no transfer.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "route",
+          "cmdid",
+          "scope",
+          "baseRet",
+          "transferStatus",
+          "jsonRet",
+          "keys",
+          "flags"
+        ],
+        "type": "object"
+      },
+      "ChannelsLiveProbeRequest": {
+        "additionalProperties": false,
+        "description": "What the probe should read or attempt.",
+        "properties": {
+          "allowJoin": {
+            "default": false,
+            "description": "Required before `live-join` is sent.",
+            "type": "boolean"
+          },
+          "allowWrite": {
+            "default": false,
+            "description": "Required before `live-like` or `live-comment` is considered.",
+            "type": "boolean"
+          },
+          "chatId": {
+            "default": null,
+            "description": "Chat id of a stored Channels card. Omit for `live-square` and `fromSquare`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "count": {
+            "default": null,
+            "description": "Like count. A value above 5 is refused.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "fromSquare": {
+            "default": null,
+            "description": "Index into live ids cached by the last `live-square` in this process.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kind": {
+            "description": "`post-fields`, `live-object`, `live-info`, `live-stream`, `live-join`, `live-msg`,\n`live-like`, `live-comment`, or `live-square`.",
+            "type": "string"
+          },
+          "messageId": {
+            "default": null,
+            "description": "Message id of a stored Channels card.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "text": {
+            "default": null,
+            "description": "Comment text, at most 50 characters. It is never returned.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "type": "object"
+      },
       "ChannelsLiveStatus": {
         "description": "Live-stream status carried on a Channels Live share card.",
         "oneOf": [
@@ -9625,6 +9842,61 @@
         ]
       }
     },
+    "/v1/accounts/{a}/dev/channels-live-probe": {
+      "post": {
+        "operationId": "channelsLiveProbe",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChannelsLiveProbeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelsLiveProbeReport"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Channels live probe. Names and status codes only. Off unless enabled.",
+        "tags": [
+          "dev"
+        ]
+      }
+    },
     "/v1/accounts/{a}/disconnect": {
       "post": {
         "operationId": "disconnect",
@@ -15205,6 +15477,10 @@
     {
       "description": "Saved contacts and their avatars.",
       "name": "contacts"
+    },
+    {
+      "description": "Development probes. They answer only when the daemon was started with the matching switch.",
+      "name": "dev"
     },
     {
       "description": "The replayable event log and stream.",

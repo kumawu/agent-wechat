@@ -1,5 +1,10 @@
 //! Account coordination, durable intents and profile application barriers.
 mod account_lock;
+mod channels_live;
+pub use channels_live::{
+    ChannelsLiveFlagsReport, ChannelsLiveKey, ChannelsLiveKeysMissing, ChannelsLiveProbeReport,
+    ChannelsLiveProbeRequest,
+};
 mod account_network;
 pub mod app_subtypes;
 mod async_bridge;

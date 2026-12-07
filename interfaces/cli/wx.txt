@@ -461,6 +461,16 @@ wx daemon status | - | Show the local managed daemon's state and identity
 wx daemon stop | - | Stop the owned local daemon without logging out of WeChat
 wx daemon stop --timeout | takes <TIMEOUT>, default 30 | Seconds to wait for the daemon to exit (1 to 300); it is never force-killed
 wx daemon uninstall | - | Disable and remove the installed Linux systemd user service without deleting data
+wx dev | hidden | Hidden development commands
+wx dev channels-live-probe | - | Read one Channels route and print names and status codes only
+wx dev channels-live-probe --allow-join | switch | Allow one live-join request
+wx dev channels-live-probe --allow-write | switch | Allow one live-like or live-comment attempt
+wx dev channels-live-probe --chat | takes <CHAT> | Chat id of a stored Channels card
+wx dev channels-live-probe --count | takes <COUNT> | Like count. Refused above 5
+wx dev channels-live-probe --from-square | takes <FROM_SQUARE> | Index into live ids cached by the last live-square in this daemon
+wx dev channels-live-probe --kind | required, takes <KIND> | `post-fields`, `live-object`, `live-info`, `live-stream`, `live-join`, `live-msg`, `live-like`, `live-comment`, or `live-square`
+wx dev channels-live-probe --message | takes <MESSAGE> | Message id of a stored Channels card
+wx dev channels-live-probe --text | takes <TEXT> | Comment text. At most 50 characters. It is not printed
 wx events | - | Read account events or watch for new events
 wx events --after | takes <AFTER> | Start after this event cursor, such as the last one you processed. Without it, a listing shows the most recent events and --watch starts from the newest event
 wx events --watch | switch | Keep printing new events as they arrive instead of listing once
@@ -753,6 +763,7 @@ wx profiles select | - | Save the default local profile for this CLI or selected
 wx profiles select <NAME> | position 1, required | Profile name from wx profiles list
 wx profiles use | hidden alias | Alias of wx profiles select
 wx serve | - | Run the daemon in the foreground. Use the supplied service unit for background ownership
+wx serve --channels-live-probe | switch | Allow the Channels live probe. Also set by AGENT_WECHAT_CHANNELS_LIVE_PROBE=1
 wx serve --exit-with-parent | switch | Stop gracefully when the process that started this daemon exits, for an app that owns it
 wx status | - | Show the selected server's health and identity
 wx stickers | - | Read Saved stickers and prepare local sticker media

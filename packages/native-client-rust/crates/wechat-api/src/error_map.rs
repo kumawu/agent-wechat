@@ -20,6 +20,19 @@ mod recorded;
 
 /// The error's own message is exactly this code.
 const BY_MESSAGE: &[(&str, StatusCode)] = &[
+    ("channels_live_bad_request", StatusCode::BAD_REQUEST),
+    ("channels_live_cookies_required", StatusCode::CONFLICT),
+    ("channels_live_count_rejected", StatusCode::BAD_REQUEST),
+    ("channels_live_interval", StatusCode::TOO_MANY_REQUESTS),
+    ("channels_live_join_refused", StatusCode::FORBIDDEN),
+    ("channels_live_keys_missing", StatusCode::CONFLICT),
+    ("channels_live_not_ready", StatusCode::CONFLICT),
+    ("channels_live_square_incomplete", StatusCode::CONFLICT),
+    ("channels_live_square_index", StatusCode::BAD_REQUEST),
+    ("channels_live_text_rejected", StatusCode::BAD_REQUEST),
+    ("channels_live_unsupported_message", StatusCode::BAD_REQUEST),
+    ("channels_live_write_cap", StatusCode::TOO_MANY_REQUESTS),
+    ("channels_live_write_refused", StatusCode::FORBIDDEN),
     ("chat_history_item_not_found", StatusCode::NOT_FOUND),
     ("contact_card_avatar_unavailable", StatusCode::NOT_FOUND),
     ("contact_discovery_rejected", StatusCode::BAD_GATEWAY),

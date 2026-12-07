@@ -20,6 +20,7 @@ mod completions;
 mod config;
 mod connection;
 mod daemon;
+mod dev_cli;
 mod doctor;
 mod doctor_discovery;
 mod downloads_cli;
@@ -140,6 +141,15 @@ enum Command {
         /// Stop gracefully when the process that started this daemon exits, for an app that owns it.
         #[arg(long)]
         exit_with_parent: bool,
+        /// Allow the Channels live probe. Also set by AGENT_WECHAT_CHANNELS_LIVE_PROBE=1.
+        #[arg(long)]
+        channels_live_probe: bool,
+    },
+    /// Hidden development commands.
+    #[command(hide = true)]
+    Dev {
+        #[command(subcommand)]
+        command: dev_cli::DevCommand,
     },
     /// Start, restart, inspect, stop or install the local background daemon.
     Daemon {
@@ -1861,6 +1871,7 @@ async fn serve(
     token_stdin: bool,
     json: bool,
     parent: Option<parent_watch::ParentWatch>,
+    channels_live_probe: bool,
 ) -> Result<()> {
     let supplied = if token_stdin {
         if config.token_explicit {
@@ -1900,7 +1911,12 @@ async fn serve(
     } else {
         eprintln!("Daemon ready on {listen} (server ID {}).", store.server_id);
     }
-    let router = wechat_api::router(core.clone(), &token);
+    let channels_live_probe = channels_live_probe
+        || std::env::var("AGENT_WECHAT_CHANNELS_LIVE_PROBE")
+            .ok()
+            .as_deref()
+            == Some("1");
+    let router = wechat_api::router_with_channels_probe(core.clone(), &token, channels_live_probe);
     let local = axum::serve(listener, router.clone())
         .with_graceful_shutdown(shutdown(core.clone(), parent));
     let serve_result: Result<()> = async {

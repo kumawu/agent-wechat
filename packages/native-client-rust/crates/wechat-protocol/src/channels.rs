@@ -18,14 +18,11 @@ pub(super) const PAGE_CGI: u16 = 233;
 pub(super) const PAGE_PATH: &str = "/cgi-bin/micromsg-bin/geta8key";
 pub(super) const TRANSFER_CGI: u16 = 6673;
 pub(super) const TRANSFER_PATH: &str = "/cgi-bin/micromsg-bin/transfer/h5exttransfer";
-const TRANSFER_SCOPE: &str = "finderLive";
 /// Proxy control value; unrelated to the H5 context above.
 const TRANSFER_CONTROL: u64 = 400;
-const DETAIL_ROUTE: &str = "/cgi-bin/micromsg-bin/pc_findergetcommentdetail";
-const DETAIL_COMMAND: u64 = 5259;
 const PAGE_BASE: &str = "https://channels.weixin.qq.com/web/pages/feed";
 const MAX_CREDENTIAL_TEXT: usize = 8192;
-const MAX_DETAIL_JSON: usize = 4 * 1024 * 1024;
+pub(super) const MAX_DETAIL_JSON: usize = 4 * 1024 * 1024;
 
 /// A post this client may resolve: its object ID and the card's full nonce.
 #[derive(Clone, PartialEq, Eq)]
@@ -94,6 +91,17 @@ impl Clone for ChannelsTicket {
     }
 }
 
+impl ChannelsTicket {
+    /// A synthetic ticket for tests. Not a server credential.
+    #[doc(hidden)]
+    pub fn for_tests(bytes: &[u8]) -> Self {
+        Self {
+            ticket: Zeroizing::new(bytes.to_vec()),
+            lifetime_seconds: None,
+        }
+    }
+}
+
 /// The authenticated page address for one post. Credential material, not a share link.
 pub struct ChannelsPage(Zeroizing<Vec<u8>>);
 
@@ -101,11 +109,23 @@ impl ChannelsPage {
     pub(super) fn clone_inner(&self) -> Self {
         Self(Zeroizing::new(self.0.to_vec()))
     }
+
+    /// A synthetic page address for tests. Not a server credential.
+    #[doc(hidden)]
+    pub fn for_tests(bytes: &[u8]) -> Self {
+        Self(Zeroizing::new(bytes.to_vec()))
+    }
 }
 
 impl fmt::Debug for ChannelsPage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("ChannelsPage(<redacted>)")
+    }
+}
+
+impl Clone for ChannelsPage {
+    fn clone(&self) -> Self {
+        self.clone_inner()
     }
 }
 
@@ -180,7 +200,7 @@ fn opaque(
 }
 
 /// The first bytes value of a field number, ignoring values of other wire types.
-fn bytes_field(fields: &[p::Field], number: u32) -> Option<&[u8]> {
+pub(super) fn bytes_field(fields: &[p::Field], number: u32) -> Option<&[u8]> {
     fields
         .iter()
         .find_map(|field| match (field.number == number, &field.value) {
@@ -234,12 +254,30 @@ pub(super) fn h5_auth_response(bytes: &[u8]) -> Result<ChannelsTicket> {
             (3, p::Value::Varint(value)) => Some(*value),
             _ => None,
         });
-    // Field 5 is the transfer-route configuration: a count and repeated per-scope entries. Only
-    // the fixed route this client uses is accepted; a server-supplied path is never used as a
-    // destination. Entries are found directly in field 5 or one level inside it.
-    let mut routed = false;
-    for entry in route_entries(&fields) {
-        if bytes_field(&entry, 1) != Some(TRANSFER_SCOPE.as_bytes()) {
+    // Field 5 is the transfer-route configuration. Every scope in the route table is accepted
+    // when its command is 6673 and its path is the fixed transfer path. A server-supplied path
+    // is never used as a destination.
+    accepted_scopes(&fields)?;
+    Ok(ChannelsTicket {
+        ticket,
+        lifetime_seconds,
+    })
+}
+
+/// Scope names from a ticket reply. Paths, command ids and the ticket are not returned.
+pub fn h5_auth_scope_names(bytes: &[u8]) -> Result<Vec<String>> {
+    let fields = p::decode(bytes)?;
+    ServiceRejected::check(Service::ChannelsAuthorization, p::base_code(&fields)?)?;
+    accepted_scopes(&fields)
+}
+
+fn accepted_scopes(fields: &[p::Field]) -> Result<Vec<String>> {
+    let mut names = Vec::new();
+    for entry in route_entries(fields) {
+        let Some(scope) = bytes_field(&entry, 1) else {
+            continue;
+        };
+        if !super::channels_live::scope_known(scope) {
             continue;
         }
         let cgi = entry
@@ -253,18 +291,23 @@ pub(super) fn h5_auth_response(bytes: &[u8]) -> Result<ChannelsTicket> {
                 && bytes_field(&entry, 3) == Some(TRANSFER_PATH.as_bytes()),
             "channels_route_unsupported"
         );
-        routed = true;
+        let Ok(name) = std::str::from_utf8(scope) else {
+            continue;
+        };
+        if !name.is_empty() && !names.iter().any(|seen| seen == name) {
+            names.push(name.to_owned());
+        }
     }
-    ensure!(routed, "channels_route_unsupported");
-    Ok(ChannelsTicket {
-        ticket,
-        lifetime_seconds,
-    })
+    ensure!(!names.is_empty(), "channels_route_unsupported");
+    Ok(names)
 }
 
 pub(super) fn page_request(state: &AccountState, post: &ChannelsPost) -> Result<Vec<u8>> {
+    page_request_url(state, &post.page_url()?)
+}
+
+pub(super) fn page_request_url(state: &AccountState, url: &str) -> Result<Vec<u8>> {
     state.validate()?;
-    let url = post.page_url()?;
     p::message(&[
         p::bytes(1, &wire::base_request(&state.device, state.uin, 0)?),
         p::uint(2, 2),
@@ -292,20 +335,30 @@ pub(super) fn page_response(bytes: &[u8]) -> Result<ChannelsPage> {
     )?))
 }
 
-pub(super) fn detail_json_at(post: &ChannelsPost, millis: u64) -> Result<String> {
+pub(super) fn request_id(millis: u64) -> Result<u64> {
     // Milliseconds since the epoch followed by six random digits, as the web client forms it.
     let suffix = u64::from(u32::from_be_bytes(crate::crypto::random::<4>()?)) % 1_000_000;
-    let request_id = millis
+    millis
         .checked_mul(1_000_000)
-        .and_then(|v| v.checked_add(suffix))
-        .ok_or_else(|| anyhow::anyhow!("Clock timestamp overflow"))?;
+        .and_then(|value| value.checked_add(suffix))
+        .ok_or_else(|| anyhow::anyhow!("Clock timestamp overflow"))
+}
+
+/// Post JSON shared by the playback detail and the live-object variant.
+pub(super) fn finder_post_json(
+    post: &ChannelsPost,
+    millis: u64,
+    pull_scene: u64,
+    base_scene: u64,
+) -> Result<String> {
+    let request_id = request_id(millis)?;
     Ok(serde_json::json!({
         "direction": 2,
         "finder_basereq": {
             "ctx_info": {"client_report_buff": "{\"entranceId\":\"1002\"}"},
             "expt_flag": 1,
             "request_id": request_id.to_string(),
-            "scene": 140,
+            "scene": base_scene,
         },
         "identity_scene": 2,
         "last_buffer": "",
@@ -313,24 +366,34 @@ pub(super) fn detail_json_at(post: &ChannelsPost, millis: u64) -> Result<String>
         "object_nonce_id": post.nonce_number()?.to_string(),
         "objectid": post.object_id.to_string(),
         "platform_scene": 2,
-        "pull_scene": 6,
+        "pull_scene": pull_scene,
         "scene": 146,
         "tolang": "en",
     })
     .to_string())
 }
 
+pub(super) fn detail_json_at(post: &ChannelsPost, millis: u64) -> Result<String> {
+    finder_post_json(post, millis, 6, 140)
+}
+
+/// Playback detail JSON (`pull_scene` 6, `finder_basereq.scene` 140).
+pub fn post_fields_json(post: &ChannelsPost, millis: u64) -> Result<String> {
+    detail_json_at(post, millis)
+}
+
 pub(super) fn transfer_request(
     state: &AccountState,
     ticket: &ChannelsTicket,
     page: &ChannelsPage,
+    route: super::channels_live::FinderRoute,
     json: &str,
 ) -> Result<Zeroizing<Vec<u8>>> {
     state.validate()?;
     let inner = p::message(&[
-        p::bytes(1, DETAIL_ROUTE.as_bytes()),
+        p::bytes(1, route.route.as_bytes()),
         p::bytes(2, json.as_bytes()),
-        p::uint(3, DETAIL_COMMAND),
+        p::uint(3, route.cmdid),
     ])?;
     Ok(Zeroizing::new(p::message(&[
         p::bytes(1, &wire::base_request(&state.device, state.uin, 0)?),
@@ -338,7 +401,7 @@ pub(super) fn transfer_request(
         p::bytes(3, &ticket.ticket),
         p::bytes(5, &page.0),
         p::uint(6, TRANSFER_CONTROL),
-        p::bytes(7, TRANSFER_SCOPE.as_bytes()),
+        p::bytes(7, route.scope.as_bytes()),
         p::uint(10, 0),
     ])?))
 }
@@ -435,6 +498,10 @@ pub(super) fn parse_detail(json: &[u8], post: &ChannelsPost) -> Result<ChannelsM
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn hex_bytes(bytes: &[u8]) -> String {
+        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+    }
 
     fn post() -> ChannelsPost {
         ChannelsPost {
@@ -561,6 +628,21 @@ mod tests {
         ])
         .unwrap();
         assert!(h5_auth_response(&nested).is_ok());
+        assert_eq!(
+            h5_auth_scope_names(&nested).unwrap(),
+            ["finderInteraction", "finderLive"]
+        );
+        let interaction_only = p::message(&[
+            base_response(0),
+            p::bytes(2, b"dGlja2V0"),
+            route("finderInteraction", 6673, TRANSFER_PATH),
+        ])
+        .unwrap();
+        assert_eq!(
+            h5_auth_scope_names(&interaction_only).unwrap(),
+            ["finderInteraction"]
+        );
+        assert!(h5_auth_response(&interaction_only).is_ok());
         let elsewhere = p::message(&[
             base_response(0),
             p::bytes(2, b"dGlja2V0"),
@@ -659,8 +741,10 @@ mod tests {
         let page = ChannelsPage(Zeroizing::new(
             b"https://channels.weixin.qq.com/web/pages/feed?x".to_vec(),
         ));
+        let route = super::super::channels_live::FINDER_GET_COMMENT_DETAIL;
         let json = detail_json_at(&post(), 1_700_000_000_000).unwrap();
-        let fields = p::decode(&transfer_request(&state, &ticket, &page, &json).unwrap()).unwrap();
+        let fields =
+            p::decode(&transfer_request(&state, &ticket, &page, route, &json).unwrap()).unwrap();
         let numbers: Vec<u32> = fields.iter().map(|f| f.number).collect();
         assert_eq!(numbers, [1, 2, 3, 5, 6, 7, 10]);
         assert_eq!(p::data(&fields, 3).unwrap(), b"ticket");
@@ -668,8 +752,13 @@ mod tests {
         assert_eq!(p::scalar(&fields, 6).unwrap(), 400);
         assert_eq!(p::data(&fields, 7).unwrap(), b"finderLive");
         assert_eq!(p::scalar(&fields, 10).unwrap(), 0);
+        let locked = transfer_request(&state, &ticket, &page, route, r#"{"lock":1}"#).unwrap();
+        assert_eq!(
+            hex_bytes(&locked),
+            "0a3d0a010010c0c4071a1030313233343536373839616263646566209abad093ffffffffff012a15556e696669656450434c696e7578207838365f3634300012400a2f2f6367692d62696e2f6d6963726f6d73672d62696e2f70635f66696e646572676574636f6d6d656e7464657461696c120a7b226c6f636b223a317d188b291a067469636b65742a2f68747470733a2f2f6368616e6e656c732e77656978696e2e71712e636f6d2f7765622f70616765732f666565643f783090033a0a66696e6465724c6976655000"
+        );
         let inner = p::decode(p::data(&fields, 2).unwrap()).unwrap();
-        assert_eq!(p::data(&inner, 1).unwrap(), DETAIL_ROUTE.as_bytes());
+        assert_eq!(p::data(&inner, 1).unwrap(), route.route.as_bytes());
         assert_eq!(p::scalar(&inner, 3).unwrap(), 5259);
         let body: serde_json::Value = serde_json::from_slice(p::data(&inner, 2).unwrap()).unwrap();
         assert_eq!(body["objectid"], "18446744073709551000");
