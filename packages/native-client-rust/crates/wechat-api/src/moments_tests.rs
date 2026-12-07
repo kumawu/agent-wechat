@@ -163,6 +163,29 @@ async fn scopes_reject_the_wrong_token_before_the_body() {
 }
 
 #[tokio::test]
+async fn a_preview_does_not_publish() {
+    let (_temp, _core, _moments, app) = setup(true);
+    let (status, body) = call(
+        &app,
+        "POST",
+        "/v1/accounts/one/moments/preview",
+        Some(json!({"images": [{"contentType": "image/png", "dataBase64": PNG}]})),
+        None,
+        OWNER,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["imageCount"], 1);
+    assert_eq!(body["images"][0]["width"], 1);
+    assert_eq!(body["images"][0]["height"], 1);
+    assert!(body["images"][0].get("dataBase64").is_none());
+    assert_eq!(body["visibility"]["mode"], "private");
+    let (status, listed) = call(&app, "GET", "/v1/accounts/one/moments", None, None, OWNER).await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    assert_eq!(listed["items"].as_array().unwrap().len(), 0);
+}
+
+#[tokio::test]
 async fn post_like_comment_and_replay_the_same_key() {
     let (_temp, _core, moments, app) = setup(true);
     moments

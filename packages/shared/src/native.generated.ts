@@ -2639,7 +2639,7 @@ referenceMessageId?: string, };
 export type MomentVisibilityMode = "friends" | "private" | "shareWith" | "exclude";
 export type MomentVisibility = {
 /**
- * `friends`, `private`, `shareWith` or `exclude`. Defaults to `friends`.
+ * `friends`, `private`, `shareWith` or `exclude`. Defaults to `private`.
  */
 mode: MomentVisibilityMode,
 /**
@@ -2775,9 +2775,39 @@ text: string,
  */
 images: Array<MomentImageInput>,
 /**
- * Who can see the post. Defaults to friends.
+ * Who can see the post. Defaults to only the author.
  */
 visibility: MomentVisibility, };
+export type MomentImagePreview = {
+/**
+ * `image/jpeg`, `image/png` or `image/webp`.
+ */
+contentType: string,
+/**
+ * Decoded size in bytes.
+ */
+byteLength: number,
+/**
+ * Pixel width, when the file header states it.
+ */
+width?: number,
+/**
+ * Pixel height, when the file header states it.
+ */
+height?: number, };
+export type MomentPostPreview = {
+/**
+ * How many images passed validation, in the order they would be uploaded.
+ */
+imageCount: number,
+/**
+ * Who would see the post.
+ */
+visibility: MomentVisibility,
+/**
+ * One entry per image, in publish order.
+ */
+images: Array<MomentImagePreview>, };
 export type MomentCommentRequest = {
 /**
  * Comment text, at most 1,000 bytes.

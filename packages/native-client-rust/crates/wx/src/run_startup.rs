@@ -125,6 +125,22 @@ pub(crate) fn local_command(cli: &Cli, output: Output) -> Result<bool> {
         output.print(&wechat_protocol::sns::preview_sync()?)?;
         return Ok(true);
     }
+    if let Command::Moments {
+        command:
+            moments_cli::MomentsCommand::Post {
+                ref text,
+                ref images,
+                visibility,
+                ref users,
+                dry_run: true,
+                ..
+            },
+    } = cli.command
+    {
+        let request = moments_cli::post_body(text.clone(), images, visibility, users.clone())?;
+        output.print(&serde_json::to_value(request.preview()?)?)?;
+        return Ok(true);
+    }
     if let Command::Feedback { open } = cli.command {
         feedback::run(open, cli.json)?;
         return Ok(true);

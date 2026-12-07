@@ -9,6 +9,7 @@ use wechat_error::codes;
 
 pub(super) fn routes() -> Router<App> {
     Router::new()
+        .api_route("/v1/accounts/{a}/moments/preview", post(preview_moment))
         .api_route("/v1/accounts/{a}/moments", get(list).post(post_moment))
         .api_route(
             "/v1/accounts/{a}/moments/{id}",
@@ -165,6 +166,26 @@ fn allow(claims: &Claims, account: &str, scope: &str) -> std::result::Result<(),
     claims
         .require(Some(account), scope)
         .map_err(|error| Box::new(error.into_response()))
+}
+
+async fn preview_moment(
+    State(app): State<App>,
+    Extension(claims): Extension<Claims>,
+    Path(account): Path<String>,
+    Json(input): Json<wechat_core::PostMomentRequest>,
+) -> Response {
+    if let Err(error) = allow(&claims, &account, "read") {
+        return *error;
+    }
+    let core = app.core.clone();
+    json_reply(
+        StatusCode::OK,
+        moment_work(move || {
+            core.store.account(&account)?;
+            input.preview()
+        })
+        .await,
+    )
 }
 
 async fn post_moment(

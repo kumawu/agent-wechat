@@ -53,15 +53,18 @@ A non-zero service code, a reply this build cannot read, or a transport failure 
 
 ## Publish a post
 
-A post needs text, up to nine images, or both. Images are JPEG, PNG or WebP, at most 1 MiB each. Visibility is `friends` (the default), `private`, `share-with` or `exclude`. The last two take one or more `--user` names. On a signed-in account, only `friends` and `private` are sent.
+A post needs text, up to nine images, or both. Images are JPEG, PNG or WebP, at most 1 MiB each, and are uploaded one after another. If one upload fails, the post is not sent. Visibility is `private` (the default, only this account), `friends`, `share-with` or `exclude`. The last two take one or more `--user` names. On a signed-in account, only `private` and `friends` are sent.
+
+`wx moments post --dry-run` and `POST /v1/accounts/{account}/moments/preview` check the images and report how many there are, each pixel size and each byte size. They do not upload or publish, and they do not print the image bytes or the post text.
 
 <Tabs syncKey="client">
 <TabItem label="CLI">
 
 ```bash
 wx moments post --text "Out walking" --idempotency-key walk-1
+wx moments post --dry-run --image lake.png --image dock.jpg
 wx moments post --text "The lake" --image lake.png --image dock.jpg \
-  --visibility private --idempotency-key lake-1
+  --idempotency-key lake-1
 wx moments post --text "For the group" --visibility share-with \
   --user wxid_alice --user wxid_bob --idempotency-key group-1
 ```

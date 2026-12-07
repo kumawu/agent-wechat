@@ -552,6 +552,31 @@ mod tests {
     }
 
     #[test]
+    fn several_images_keep_the_single_image_media_element_in_order() {
+        let first = (
+            "https://example.invalid/a".to_owned(),
+            "https://example.invalid/a-thumb".to_owned(),
+        );
+        let second = (
+            "https://example.invalid/b".to_owned(),
+            "https://example.invalid/b-thumb".to_owned(),
+        );
+        let one = timeline_xml("caption", true, std::slice::from_ref(&first));
+        let two = timeline_xml("caption", true, &[first, second]);
+        let media_start = one.find("<media>").unwrap();
+        let media_end = one.find("</media>").unwrap() + "</media>".len();
+        assert_eq!(one.matches("<media>").count(), 1);
+        assert!(one.contains("<contentStyle>1</contentStyle>"));
+        assert!(one.contains("<type>2</type>"));
+        assert_eq!(two.matches("<media>").count(), 2);
+        assert!(two.contains(&one[media_start..media_end]));
+        let first_at = two.find("https://example.invalid/a<").unwrap();
+        let second_at = two.find("https://example.invalid/b<").unwrap();
+        assert!(first_at < second_at);
+        assert!(two.contains("<private>1</private>"));
+    }
+
+    #[test]
     fn an_upload_reply_written_as_bytes_yields_the_address() {
         // Not produced by the upload request encoder.
         let url = b"https://example.invalid/up.jpg";
