@@ -244,6 +244,7 @@
     "installing": "Installing…",
     "later": "Later",
     "localHubWillRestart": "The local hub will restart.",
+    "notOffered": "Version {{currentVersion}}. This build does not check or install official AgentWechat updates.",
     "reUpDate": "You’re up to date",
     "updateDownload": "Update download",
     "updating": "Updating…",

@@ -10,6 +10,14 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Mutex;
 
 const REPOSITORY: &str = "https://github.com/thisnick/agent-wechat";
+/// Bundle id of the official AgentWechat app. Any other id, including this
+/// fork's Kumawu build, does not look up or install that product's releases.
+const OFFICIAL_IDENTIFIER: &str = "io.github.thisnick.agent-wechat";
+
+/// Whether this running product should use the official GitHub release feed.
+pub(crate) fn offers_upstream_updates(identifier: &str) -> bool {
+    identifier == OFFICIAL_IDENTIFIER
+}
 #[derive(Clone, Serialize, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct Status {
@@ -32,6 +40,8 @@ pub struct Settings {
     current_version: String,
     automatic: bool,
     prereleases: bool,
+    /// False when this product does not install official AgentWechat releases.
+    offered: bool,
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -70,6 +80,9 @@ fn feed(version: &Version) -> Result<reqwest::Url> {
     Ok(format!("{REPOSITORY}/releases/download/v{version}/desktop-updater.json").parse()?)
 }
 async fn discover(app: &tauri::AppHandle) -> Result<Option<Update>> {
+    if !offers_upstream_updates(app.config().identifier.as_str()) {
+        return Ok(None);
+    }
     let current = app.package_info().version.clone();
     let prereleases = app
         .state::<Desktop>()
@@ -165,6 +178,9 @@ async fn check(app: &tauri::AppHandle) -> Result<()> {
     }
 }
 pub fn start(app: tauri::AppHandle) {
+    if !offers_upstream_updates(app.config().identifier.as_str()) {
+        return;
+    }
     tauri::async_runtime::spawn(async move {
         tokio::time::sleep(Duration::from_secs(20)).await;
         loop {
@@ -192,6 +208,7 @@ pub async fn updates_status(app: tauri::AppHandle) -> Result<Settings, String> {
         prereleases: config
             .update_prereleases
             .unwrap_or(!app.package_info().version.pre.is_empty()),
+        offered: offers_upstream_updates(app.config().identifier.as_str()),
     })
 }
 #[tauri::command]
@@ -219,6 +236,17 @@ pub async fn updates_preferences(
 }
 #[tauri::command]
 pub async fn updates_check(app: tauri::AppHandle) -> Result<(), String> {
+    if !offers_upstream_updates(app.config().identifier.as_str()) {
+        publish(
+            &app,
+            Status {
+                phase: "unsupported".into(),
+                ..Default::default()
+            },
+        );
+        *app.state::<Desktop>().updates.pending.lock().await = None;
+        return Ok(());
+    }
     check(&app)
         .await
         .map_err(|_| "Could not check for updates. Try again later.".into())
@@ -226,6 +254,9 @@ pub async fn updates_check(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub async fn updates_install(app: tauri::AppHandle) -> Result<(), String> {
     use std::sync::atomic::Ordering;
+    if !offers_upstream_updates(app.config().identifier.as_str()) {
+        return Err("This build does not install updates.".into());
+    }
     let desktop = app.state::<Desktop>();
     let _guard = desktop
         .updates
@@ -350,5 +381,11 @@ mod tests {
         );
         assert!(select_release(&releases, &Version::parse("2.0.0").unwrap(), true).is_none());
         assert_eq!(feed(&current).unwrap().as_str(),"https://github.com/thisnick/agent-wechat/releases/download/v1.0.0/desktop-updater.json");
+    }
+
+    #[test]
+    fn only_the_official_bundle_offers_upstream_updates() {
+        assert!(offers_upstream_updates("io.github.thisnick.agent-wechat"));
+        assert!(!offers_upstream_updates("io.github.kumawu.agent-wechat"));
     }
 }

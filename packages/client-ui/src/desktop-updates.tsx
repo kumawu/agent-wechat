@@ -5,6 +5,8 @@ type UpdateSettings = {
   currentVersion: string;
   automatic: boolean;
   prereleases: boolean;
+  /** False for a product that does not install official AgentWechat releases. */
+  offered?: boolean;
   status: {
     phase: string;
     version: string | null;
@@ -29,6 +31,19 @@ export function DesktopUpdates({ notice = false }: { notice?: boolean }) {
     return () => window.clearInterval(timer);
   }, [notice]);
   if (!settings) return null;
+  if (settings.offered === false) {
+    if (notice) return null;
+    return (
+      <section className="desktop-update-settings" aria-label={t("desktopUpdates.appUpdates")}>
+        <div className="setting">
+          <span>
+            {t("desktopUpdates.appUpdates")}
+            <small>{t("desktopUpdates.notOffered", { currentVersion: settings.currentVersion })}</small>
+          </span>
+        </div>
+      </section>
+    );
+  }
   const { status } = settings;
   const busy = ["checking", "downloading", "installing"].includes(status.phase);
   const available = status.phase === "available";

@@ -501,6 +501,7 @@
     "installing": "正在安装…",
     "later": "稍后",
     "localHubWillRestart": "本地 Hub 将重启。",
+    "notOffered": "版本 {{currentVersion}}。此构建不检查、也不安装官方 AgentWechat 更新。",
     "reUpDate": "已是最新版本",
     "updateDownload": "更新下载",
     "updating": "正在更新…",
