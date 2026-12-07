@@ -363,7 +363,7 @@ fn live_stream_from_square_reports_scheme_and_qualities_only() {
         .unwrap();
     assert_eq!(report.stream_scheme.as_deref(), Some("https"));
     assert_eq!(report.stream_qualities, Some(2));
-    assert_eq!(report.live_status, Some(2));
+    assert_eq!(report.live_status, Some(1));
     assert!(report.base_ret.is_none());
     assert!(!format!("{report:?}").contains("://"));
     assert_eq!(count.0.load(Ordering::SeqCst), 0);

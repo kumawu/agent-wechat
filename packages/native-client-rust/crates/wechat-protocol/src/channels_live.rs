@@ -550,20 +550,26 @@ pub fn live_info_json(live_id: &str) -> Zeroizing<String> {
     Zeroizing::new(serde_json::json!({ "live_id": live_id }).to_string())
 }
 
-/// Join request. Keys are exactly those named for join.
+/// Join request. The published client sends `liveId`, `objectId`,
+/// `finderUsername`, `scene` (2 for a viewer), and `objectNonceId`.
+/// It does not send `live_cookies` or `offline` on join.
+/// `finderUsername` there is `myacct[0].username` from Init; this probe still
+/// has only the anchor username from the card or square.
 pub fn join_live_json(
     live_id: &str,
     object_id: u64,
     object_nonce_id: &str,
     finder_username: &str,
-    live_cookies: &str,
 ) -> Zeroizing<String> {
-    live_session_json(
-        live_id,
-        object_id,
-        object_nonce_id,
-        finder_username,
-        live_cookies,
+    Zeroizing::new(
+        serde_json::json!({
+            "finder_username": finder_username,
+            "live_id": live_id,
+            "object_id": object_id.to_string(),
+            "object_nonce_id": object_nonce_id,
+            "scene": 2,
+        })
+        .to_string(),
     )
 }
 
@@ -790,27 +796,29 @@ mod tests {
 
     #[test]
     fn join_and_live_msg_use_only_the_named_keys() {
-        let join = join_live_json("L", 9, "8", "U", "C");
+        let join = join_live_json("L", 9, "8", "U");
+        let join_value: Value = serde_json::from_str(&join).unwrap();
+        assert!(join_value.get("live_cookies").is_none());
+        assert!(join_value.get("offline").is_none());
+        assert_eq!(join_value["scene"], 2);
         let msg = live_msg_json("L", 9, "8", "U", "C");
-        for body in [join, msg] {
-            let value: Value = serde_json::from_str(&body).unwrap();
-            let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
-            keys.sort();
-            assert_eq!(
-                keys,
-                [
-                    "finder_username",
-                    "live_cookies",
-                    "live_id",
-                    "object_id",
-                    "object_nonce_id",
-                    "offline",
-                    "scene",
-                ]
-            );
-            assert_eq!(value["scene"], 2);
-            assert_eq!(value["offline"], false);
-        }
+        let value: Value = serde_json::from_str(&msg).unwrap();
+        let mut keys: Vec<_> = value.as_object().unwrap().keys().cloned().collect();
+        keys.sort();
+        assert_eq!(
+            keys,
+            [
+                "finder_username",
+                "live_cookies",
+                "live_id",
+                "object_id",
+                "object_nonce_id",
+                "offline",
+                "scene",
+            ]
+        );
+        assert_eq!(value["scene"], 2);
+        assert_eq!(value["offline"], false);
     }
 
     #[test]

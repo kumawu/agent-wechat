@@ -324,13 +324,13 @@ response ChannelsLiveProbeReport.keys[].type | string, required | JSON type, or 
 response ChannelsLiveProbeReport.kind | string, required | Probe kind.
 response ChannelsLiveProbeReport.liveElementNames | array of string, nullable | Child element names under `finderLive`. Omitted for other cards.
 response ChannelsLiveProbeReport.liveInfoCount | integer, nullable, min 0, format uint64 | How many of those objects have live info.
-response ChannelsLiveProbeReport.liveStatus | integer, nullable, format int64 | Numeric live status from this reply. The number is the published enum.
+response ChannelsLiveProbeReport.liveStatus | integer, nullable, format int64 | Numeric `live_status`. In `connect.publishC-UZvZ9_.js` at char 220328, 1 starts `getLiveMsg` and 2 stops live sync. `vsir.js` at char 416943 writes 2 when batch live info returns no object.
 response ChannelsLiveProbeReport.liveStatuses | array of integer, nullable, items format int64 | Live status of each live-square object, in list order.
 response ChannelsLiveProbeReport.objectCount | integer, nullable, min 0, format uint64 | Objects in a live-square reply.
 response ChannelsLiveProbeReport.route | string, required | CGI path for this kind.
 response ChannelsLiveProbeReport.scope | string, required | H5 scope for this route.
-response ChannelsLiveProbeReport.streamQualities | integer, nullable, min 0, format uint32 | Qualities named by `live_sdk_info.sdk_params`.
-response ChannelsLiveProbeReport.streamScheme | string, nullable | `https`, `http`, or `other`. The address itself is not returned.
+response ChannelsLiveProbeReport.streamQualities | integer, required, nullable, min 0, format uint32 | Length of `channel_params.cdn_trans_info` inside decoded `sdk_params`. Null when that list was not in the reply.
+response ChannelsLiveProbeReport.streamScheme | string, required, nullable | `https`, `http`, or `other`. The address itself is not returned. Null when this reply had no stream address.
 response ChannelsLiveProbeReport.transferStatus | integer, required, nullable, format int32 | Inner transfer status. Null when this call sent no transfer.
 response CustomSticker | object | One saved custom sticker read from the official profile.
 response CustomSticker.caption | string, required, nullable | Optional official caption, not an editable local label.

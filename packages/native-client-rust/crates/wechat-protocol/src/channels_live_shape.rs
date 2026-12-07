@@ -113,16 +113,7 @@ pub(super) fn stream_facts(value: &Value) -> (Option<&'static str>, Option<u32>)
         ],
     )
     .map(scheme_of);
-    let qualities = text_at(
-        value,
-        &[
-            "/live_sdk_info/sdk_params",
-            "/liveSdkInfo/sdkParams",
-            "/object/live_sdk_info/sdk_params",
-            "/object/0/live_sdk_info/sdk_params",
-        ],
-    )
-    .and_then(quality_count);
+    let qualities = find_text(value, &["sdk_params", "sdkParams"], 0).and_then(quality_count);
     (scheme, qualities)
 }
 
@@ -208,6 +199,29 @@ fn text_at(value: &Value, pointers: &[&str]) -> Option<String> {
     })
 }
 
+fn find_text(value: &Value, names: &[&str], depth: usize) -> Option<String> {
+    if depth > SCHEMA_DEPTH {
+        return None;
+    }
+    match value {
+        Value::Object(map) => {
+            for name in names {
+                if let Some(text) = map.get(*name).and_then(Value::as_str) {
+                    if !text.is_empty() {
+                        return Some(text.to_owned());
+                    }
+                }
+            }
+            map.values()
+                .find_map(|child| find_text(child, names, depth + 1))
+        }
+        Value::Array(items) => items
+            .first()
+            .and_then(|item| find_text(item, names, depth + 1)),
+        _ => None,
+    }
+}
+
 fn scheme_of(url: String) -> &'static str {
     if url.starts_with("https://") {
         "https"
@@ -224,11 +238,11 @@ fn quality_count(params: String) -> Option<u32> {
         .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(params.trim()))
         .ok()?;
     let value: Value = serde_json::from_slice(&bytes).ok()?;
-    let count = value
-        .get("channel_params_desc")
-        .and_then(Value::as_array)
-        .map(Vec::len)?;
-    u32::try_from(count).ok()
+    let ladder = value
+        .pointer("/channel_params/cdn_trans_info")
+        .or_else(|| value.pointer("/channel_params_desc/0/channel_params/cdn_trans_info"))
+        .and_then(Value::as_array)?;
+    u32::try_from(ladder.len()).ok()
 }
 
 fn looks_base64(text: &str) -> bool {
@@ -253,7 +267,7 @@ mod tests {
     #[test]
     fn base64_and_live_status_and_stream_shape_omit_values() {
         let params = base64::engine::general_purpose::STANDARD.encode(
-            br#"{"channel_params_desc":[{"url":"https://SECRET"},{"url":"http://SECRET"}]}"#,
+            br#"{"channel_params":{"cdn_trans_info":[{"tag":1},{"tag":2}]},"channel_params_desc":[{"url":"https://SECRET"}]}"#,
         );
         let body = serde_json::json!({
             "live_cookies": params,

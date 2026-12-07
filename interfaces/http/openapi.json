@@ -1155,7 +1155,7 @@
             ]
           },
           "liveStatus": {
-            "description": "Numeric live status from this reply. The number is the published enum.",
+            "description": "Numeric `live_status`. In `connect.publishC-UZvZ9_.js` at char 220328,\n1 starts `getLiveMsg` and 2 stops live sync. `vsir.js` at char 416943\nwrites 2 when batch live info returns no object.",
             "format": "int64",
             "type": [
               "integer",
@@ -1194,7 +1194,8 @@
             "type": "string"
           },
           "streamQualities": {
-            "description": "Qualities named by `live_sdk_info.sdk_params`.",
+            "default": null,
+            "description": "Length of `channel_params.cdn_trans_info` inside decoded `sdk_params`.\nNull when that list was not in the reply.",
             "format": "uint32",
             "minimum": 0,
             "type": [
@@ -1203,7 +1204,8 @@
             ]
           },
           "streamScheme": {
-            "description": "`https`, `http`, or `other`. The address itself is not returned.",
+            "default": null,
+            "description": "`https`, `http`, or `other`. The address itself is not returned.\nNull when this reply had no stream address.",
             "type": [
               "string",
               "null"
@@ -1227,7 +1229,9 @@
           "transferStatus",
           "jsonRet",
           "keys",
-          "flags"
+          "flags",
+          "streamScheme",
+          "streamQualities"
         ],
         "type": "object"
       },

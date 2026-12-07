@@ -393,7 +393,7 @@ pub(super) fn testing_seed_span(generation: &str, account: &str, born: Instant, 
         object_id: Some(9),
         nonce: Zeroizing::new("8_x".into()),
         finder_username: Zeroizing::new("anchor".into()),
-        live_status: Some(2),
+        live_status: Some(1),
         stream_scheme: None,
         stream_qualities: None,
     });

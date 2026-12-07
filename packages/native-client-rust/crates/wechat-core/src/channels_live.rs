@@ -113,17 +113,21 @@ pub struct ChannelsLiveProbeReport {
     /// How many of those objects have live info.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_info_count: Option<u64>,
-    /// Numeric live status from this reply. The number is the published enum.
+    /// Numeric `live_status`. In `connect.publishC-UZvZ9_.js` at char 220328,
+    /// 1 starts `getLiveMsg` and 2 stops live sync. `vsir.js` at char 416943
+    /// writes 2 when batch live info returns no object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_status: Option<i64>,
     /// Live status of each live-square object, in list order.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub live_statuses: Option<Vec<Option<i64>>>,
     /// `https`, `http`, or `other`. The address itself is not returned.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Null when this reply had no stream address.
+    #[serde(default)]
     pub stream_scheme: Option<String>,
-    /// Qualities named by `live_sdk_info.sdk_params`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    /// Length of `channel_params.cdn_trans_info` inside decoded `sdk_params`.
+    /// Null when that list was not in the reply.
+    #[serde(default)]
     pub stream_qualities: Option<u32>,
 }
 
@@ -641,7 +645,7 @@ fn session_plan(
     }
     let nonce = post.nonce_number()?.to_string();
     let json = if kind == Kind::LiveJoin {
-        wechat_protocol::join_live_json(live_id, post.object_id, &nonce, finder_username, cookies)
+        wechat_protocol::join_live_json(live_id, post.object_id, &nonce, finder_username)
     } else {
         live_msg_json(live_id, post.object_id, &nonce, finder_username, cookies)
     };
