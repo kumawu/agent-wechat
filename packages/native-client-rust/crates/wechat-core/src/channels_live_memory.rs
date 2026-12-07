@@ -8,8 +8,22 @@ use wechat_protocol::{ChannelsLiveFlags, ChannelsPage, ChannelsPageTarget, Chann
 use zeroize::Zeroizing;
 
 const INTERVAL: Duration = Duration::from_secs(60);
-const SECRET_TTL: Duration = Duration::from_secs(5 * 60);
+/// Square rows, live ids and cookies expire after this long without a read.
+const SECRET_IDLE: Duration = Duration::from_secs(5 * 60);
+/// Those same values also expire this long after they were first stored.
+const SECRET_HARD: Duration = Duration::from_secs(15 * 60);
 pub(super) const WRITE_CAP: u32 = 3;
+
+struct SecretSpan {
+    born: Instant,
+    used: Instant,
+}
+
+struct HeldTicket {
+    ticket: ChannelsTicket,
+    /// `None` when the server did not give a lifetime. It is not invented.
+    expires_at: Option<Instant>,
+}
 
 #[derive(Default)]
 struct Memory {
@@ -18,10 +32,12 @@ struct Memory {
 
 #[derive(Default)]
 pub(super) struct Slot {
-    secrets_at: Option<Instant>,
-    ticket: Option<ChannelsTicket>,
+    secrets: Option<SecretSpan>,
+    ticket: Option<HeldTicket>,
     post_pages: BTreeMap<u64, ChannelsPage>,
     home_page: Option<ChannelsPage>,
+    /// Object ids whose home-page transfer was rejected. The next probe uses the post page.
+    home_rejected: BTreeMap<u64, ()>,
     live_cookies: Option<Zeroizing<String>>,
     cookies_from_join: bool,
     flags: ChannelsLiveFlags,
@@ -32,6 +48,7 @@ pub(super) struct Slot {
     write_count: u32,
 }
 
+#[derive(Clone)]
 pub(super) struct CachedLive {
     pub live_id: Zeroizing<String>,
     pub object_id: Option<u64>,
@@ -63,26 +80,40 @@ pub(super) fn with_slot<T>(
 }
 
 fn expire(slot: &mut Slot, now: Instant) {
-    let expired = slot
-        .secrets_at
-        .is_some_and(|start| now.saturating_duration_since(start) >= SECRET_TTL);
-    if !expired {
+    if slot
+        .ticket
+        .as_ref()
+        .is_some_and(|held| held.expires_at.is_some_and(|at| now >= at))
+    {
+        slot.ticket = None;
+    }
+    let Some(span) = slot.secrets.as_ref() else {
+        return;
+    };
+    let idle = now.saturating_duration_since(span.used) >= SECRET_IDLE;
+    let hard = now.saturating_duration_since(span.born) >= SECRET_HARD;
+    if !idle && !hard {
         return;
     }
-    slot.secrets_at = None;
-    slot.ticket = None;
-    slot.post_pages.clear();
-    slot.home_page = None;
+    slot.secrets = None;
     slot.live_cookies = None;
     slot.cookies_from_join = false;
     slot.flags = ChannelsLiveFlags::default();
     slot.saw_live_object = false;
     slot.square.clear();
+    slot.home_rejected.clear();
 }
 
-pub(super) fn touch(slot: &mut Slot, now: Instant) {
-    if slot.secrets_at.is_none() {
-        slot.secrets_at = Some(now);
+/// Slide the idle window. The hard cap stays at the first insert.
+pub(super) fn note_use(slot: &mut Slot, now: Instant) {
+    match slot.secrets.as_mut() {
+        Some(span) => span.used = now,
+        None => {
+            slot.secrets = Some(SecretSpan {
+                born: now,
+                used: now,
+            })
+        }
     }
 }
 
@@ -124,12 +155,14 @@ pub(super) fn writes_used(slot: &Slot, day: i32) -> u32 {
 }
 
 pub(super) fn ticket(slot: &Slot) -> Option<&ChannelsTicket> {
-    slot.ticket.as_ref()
+    slot.ticket.as_ref().map(|held| &held.ticket)
 }
 
 pub(super) fn set_ticket(slot: &mut Slot, ticket: ChannelsTicket, now: Instant) {
-    slot.ticket = Some(ticket);
-    touch(slot, now);
+    let expires_at = ticket
+        .lifetime_seconds
+        .map(|seconds| now + Duration::from_secs(seconds));
+    slot.ticket = Some(HeldTicket { ticket, expires_at });
 }
 
 pub(super) fn page<'a>(slot: &'a Slot, target: &ChannelsPageTarget) -> Option<&'a ChannelsPage> {
@@ -151,7 +184,7 @@ pub(super) fn set_page(
             slot.post_pages.insert(post.object_id, page);
         }
     }
-    touch(slot, now);
+    let _ = now;
 }
 
 pub(super) fn store_material(
@@ -171,7 +204,9 @@ pub(super) fn store_material(
         slot.flags = material.flags();
         slot.saw_live_object = true;
     }
-    touch(slot, now);
+    if !material.live_cookies().is_empty() || live_object {
+        note_use(slot, now);
+    }
 }
 
 pub(super) fn saw_live_object(slot: &Slot) -> bool {
@@ -196,13 +231,33 @@ pub(super) fn store_square(
             finder_username: Zeroizing::new(hit.finder_username().to_owned()),
         })
         .collect();
-    touch(slot, now);
+    note_use(slot, now);
 }
 
-pub(super) fn square(slot: &Slot, index: u32) -> Result<&CachedLive> {
-    slot.square
-        .get(index as usize)
-        .ok_or_else(|| anyhow::anyhow!(codes::CHANNELS_LIVE_SQUARE_INDEX))
+pub(super) fn square(slot: &mut Slot, index: u32, now: Instant) -> Result<&CachedLive> {
+    if index as usize >= slot.square.len() {
+        bail!(codes::CHANNELS_LIVE_SQUARE_INDEX);
+    }
+    if let Some(span) = slot.secrets.as_mut() {
+        span.used = now;
+    }
+    Ok(&slot.square[index as usize])
+}
+
+pub(super) fn home_was_rejected(slot: &Slot, object_id: u64) -> bool {
+    slot.home_rejected.contains_key(&object_id)
+}
+
+pub(super) fn reject_home(slot: &mut Slot, object_id: u64) {
+    slot.home_rejected.insert(object_id, ());
+}
+
+pub(super) fn record_write(slot: &mut Slot, day: i32) {
+    if slot.write_day != day {
+        slot.write_day = day;
+        slot.write_count = 0;
+    }
+    slot.write_count = slot.write_count.saturating_add(1);
 }
 
 pub(super) fn today() -> i32 {
@@ -232,7 +287,7 @@ pub(super) fn testing_set_join_cookies(generation: &str, account: &str, cookies:
     let slot = guard.slots.entry(key(generation, account)).or_default();
     slot.live_cookies = Some(Zeroizing::new(cookies.to_owned()));
     slot.cookies_from_join = true;
-    slot.secrets_at = Some(Instant::now());
+    note_use(slot, Instant::now());
 }
 
 #[cfg(test)]
@@ -242,14 +297,18 @@ pub(super) fn testing_set_live_object(generation: &str, account: &str, stream_ur
     slot.saw_live_object = true;
     slot.flags.has_stream_url = !stream_url.is_empty();
     slot.flags.stream_https = stream_url.starts_with("https://");
-    slot.secrets_at = Some(Instant::now());
+    note_use(slot, Instant::now());
 }
 
 #[cfg(test)]
 pub(super) fn testing_expire_secrets(generation: &str, account: &str) {
     let mut guard = memory().lock().unwrap();
     let slot = guard.slots.entry(key(generation, account)).or_default();
-    slot.secrets_at = Some(Instant::now() - SECRET_TTL - Duration::from_secs(1));
+    let stale = Instant::now() - SECRET_IDLE - Duration::from_secs(1);
+    slot.secrets = Some(SecretSpan {
+        born: stale,
+        used: stale,
+    });
     slot.square.push(CachedLive {
         live_id: Zeroizing::new("SENTINEL_LIVE".into()),
         object_id: Some(1),
@@ -258,4 +317,47 @@ pub(super) fn testing_expire_secrets(generation: &str, account: &str) {
     });
     slot.cookies_from_join = true;
     slot.live_cookies = Some(Zeroizing::new("SENTINEL_COOKIES".into()));
+    slot.ticket = Some(HeldTicket {
+        ticket: ChannelsTicket::for_tests(b"ticket"),
+        expires_at: Some(Instant::now() + Duration::from_secs(3600)),
+    });
+    slot.home_page = Some(ChannelsPage::for_tests(b"home-page"));
+}
+
+#[cfg(test)]
+pub(super) fn testing_ticket_cached(generation: &str, account: &str) -> bool {
+    let now = Instant::now();
+    with_slot(generation, account, now, |slot| Ok(ticket(slot).is_some())).unwrap_or(false)
+}
+
+#[cfg(test)]
+pub(super) fn testing_home_cached(generation: &str, account: &str) -> bool {
+    let now = Instant::now();
+    with_slot(generation, account, now, |slot| {
+        Ok(page(slot, &ChannelsPageTarget::Home).is_some())
+    })
+    .unwrap_or(false)
+}
+
+#[cfg(test)]
+pub(super) fn testing_seed_span(generation: &str, account: &str, born: Instant, used: Instant) {
+    let mut guard = memory().lock().unwrap();
+    let slot = guard.slots.entry(key(generation, account)).or_default();
+    slot.secrets = Some(SecretSpan { born, used });
+    slot.square.push(CachedLive {
+        live_id: Zeroizing::new("9".into()),
+        object_id: Some(9),
+        nonce: Zeroizing::new("8_x".into()),
+        finder_username: Zeroizing::new("anchor".into()),
+    });
+    slot.ticket = Some(HeldTicket {
+        ticket: ChannelsTicket::for_tests(b"ticket"),
+        expires_at: Some(born + Duration::from_secs(7200)),
+    });
+    slot.home_page = Some(ChannelsPage::for_tests(b"home-page"));
+}
+
+#[cfg(test)]
+pub(super) fn testing_square_len(generation: &str, account: &str, now: Instant) -> usize {
+    with_slot(generation, account, now, |slot| Ok(slot.square.len())).unwrap_or(0)
 }

@@ -33,7 +33,8 @@ async fn probe(
                     Json(json!({
                         "error": {
                             "code": "channels_live_keys_missing",
-                            "missingKeys": missing.keys,
+                            "knownKeys": missing.known,
+                            "missingKeys": missing.missing,
                         }
                     })),
                 )

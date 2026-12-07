@@ -85,19 +85,11 @@ pub(super) fn scope_known(scope: &[u8]) -> bool {
         .any(|route| route.scope.as_bytes() == scope)
 }
 
-/// Keys named for live like that the route notes do not contain.
-pub const LIVE_LIKE_UNEVIDENCED_KEYS: &[&str] = &[
-    "live_id",
-    "object_id",
-    "object_nonce_id",
-    "finder_username",
-    "live_cookies",
-    "count",
-    "accumulate_like_count",
-];
+/// Comment fields named by the published web client. `msg.type` is 1 for a comment.
+pub const LIVE_COMMENT_KNOWN_KEYS: &[&str] = &["client_msg_id", "msg.content", "msg.type"];
 
-/// The live comment body is not described by the route notes.
-pub const LIVE_COMMENT_UNEVIDENCED_KEYS: &[&str] = &["body"];
+/// The rest of the live comment body is not named, so the probe does not send one.
+pub const LIVE_COMMENT_MISSING_KEYS: &[&str] = &["msg"];
 
 const HOME_PAGE: &str = "https://channels.weixin.qq.com/web/pages/home";
 const SCHEMA_DEPTH: usize = 8;
@@ -596,17 +588,38 @@ pub fn live_square_json(millis: u64) -> Result<String> {
     .to_string())
 }
 
-/// Refuses. The route notes do not contain these body keys.
-pub fn live_like_json() -> Result<Zeroizing<String>, &'static [&'static str]> {
-    Err(LIVE_LIKE_UNEVIDENCED_KEYS)
+/// Live like. `finder_username` is omitted: that key is only for the anchor.
+/// `count` and `accumulate_like_count` are decimal strings. Keys are written as
+/// evidenced; a key that already starts with an uppercase letter is not rewritten.
+pub fn live_like_json(
+    live_id: &str,
+    object_id: u64,
+    live_cookies: &str,
+    count: u32,
+) -> Zeroizing<String> {
+    let count = count.to_string();
+    Zeroizing::new(
+        serde_json::json!({
+            "accumulate_like_count": count,
+            "count": count,
+            "finder_basereq": {"expt_flag": 1},
+            "live_cookies": live_cookies,
+            "live_id": live_id,
+            "object_id": object_id.to_string(),
+            "optype": 1,
+            "scene": 1,
+        })
+        .to_string(),
+    )
 }
 
-/// Refuses. `text` is accepted so a later evidenced body can send it unchanged.
-/// The notes do not name the body, so nothing is built and `text` is not copied
-/// into the error.
-pub fn live_comment_json(text: &str) -> Result<Zeroizing<String>, &'static [&'static str]> {
+/// Refuses. `text` is not copied into the error. Known keys are
+/// [`LIVE_COMMENT_KNOWN_KEYS`]; the rest of `msg` is [`LIVE_COMMENT_MISSING_KEYS`].
+pub fn live_comment_json(
+    text: &str,
+) -> Result<Zeroizing<String>, (&'static [&'static str], &'static [&'static str])> {
     let _ = text;
-    Err(LIVE_COMMENT_UNEVIDENCED_KEYS)
+    Err((LIVE_COMMENT_KNOWN_KEYS, LIVE_COMMENT_MISSING_KEYS))
 }
 
 pub(super) fn page_url(target: &ChannelsPageTarget) -> Result<String> {
@@ -789,11 +802,34 @@ mod tests {
     }
 
     #[test]
-    fn like_and_comment_builders_refuse_and_drop_text() {
-        assert_eq!(live_like_json().unwrap_err(), LIVE_LIKE_UNEVIDENCED_KEYS);
-        let err = live_comment_json("SENTINEL_COMMENT").unwrap_err();
-        assert_eq!(err, LIVE_COMMENT_UNEVIDENCED_KEYS);
-        assert!(!format!("{err:?}").contains("SENTINEL_COMMENT"));
+    fn like_request_bytes_use_the_evidenced_json_and_omit_the_anchor() {
+        let json = live_like_json("SENTINEL_LIVE", 42, "SENTINEL_COOKIES", 2);
+        let value: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(value["count"], "2");
+        assert_eq!(value["accumulate_like_count"], "2");
+        assert_eq!(value["scene"], 1);
+        assert_eq!(value["optype"], 1);
+        assert_eq!(value["finder_basereq"]["expt_flag"], 1);
+        assert_eq!(value["object_id"], "42");
+        assert!(value.get("finder_username").is_none());
+        assert!(value.get("FinderBasereq").is_none());
+        let bytes =
+            channels::transfer_request(&state(), &ticket(), &page(), FINDER_LIKE_LIVE, &json)
+                .unwrap();
+        let fields = p::decode(&bytes).unwrap();
+        assert_eq!(p::data(&fields, 7).unwrap(), b"finderLive");
+        let inner = p::decode(p::data(&fields, 2).unwrap()).unwrap();
+        assert_eq!(
+            p::data(&inner, 1).unwrap(),
+            b"/cgi-bin/micromsg-bin/pc_finderlikelive"
+        );
+        assert_eq!(p::scalar(&inner, 3).unwrap(), 5255);
+        let debug = format!("{:?}", ChannelsLiveMaterial::from_json(json.as_bytes()));
+        assert!(!debug.contains("SENTINEL_"));
+        let (known, missing) = live_comment_json("SENTINEL_COMMENT").unwrap_err();
+        assert_eq!(known, LIVE_COMMENT_KNOWN_KEYS);
+        assert_eq!(missing, LIVE_COMMENT_MISSING_KEYS);
+        assert!(!format!("{known:?}{missing:?}").contains("SENTINEL_COMMENT"));
     }
 
     #[test]

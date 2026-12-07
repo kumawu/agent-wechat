@@ -12,8 +12,8 @@ const wechat_protocol::FINDER_LIVE_USER_PAGE | wechat_protocol::client::channels
 const wechat_protocol::FINDER_POST_LIVE_MSG | wechat_protocol::client::channels_live::FinderRoute | Live comment. The body keys are not in the route notes, so the probe does not send it.
 const wechat_protocol::FINDER_ROUTES | &[wechat_protocol::client::channels_live::FinderRoute] | Every route the probe may name. No other cmd id is added.
 const wechat_protocol::FINDER_USER_PAGE | wechat_protocol::client::channels_live::FinderRoute | User page. Present so its scope is accepted; the probe does not call it.
-const wechat_protocol::LIVE_COMMENT_UNEVIDENCED_KEYS | &[&str] | The live comment body is not described by the route notes.
-const wechat_protocol::LIVE_LIKE_UNEVIDENCED_KEYS | &[&str] | Keys named for live like that the route notes do not contain.
+const wechat_protocol::LIVE_COMMENT_KNOWN_KEYS | &[&str] | Comment fields named by the published web client. `msg.type` is 1 for a comment.
+const wechat_protocol::LIVE_COMMENT_MISSING_KEYS | &[&str] | The rest of the live comment body is not named, so the probe does not send one.
 const wechat_protocol::MAX_CONTACT_REMARK_BYTES | usize | Longest personal remark accepted for submission, in UTF-8 bytes.
 const wechat_protocol::MAX_MESSAGE_BYTES | usize | MISSING DOC
 const wechat_protocol::ServiceRejected::SESSION_REJECTED | i32 | Code the session boundaries return when they no longer accept the account's credentials.
@@ -1586,9 +1586,9 @@ fn wechat_protocol::is_session_rejected | fn(error: &anyhow::Error) -> bool | Tr
 fn wechat_protocol::join_live_json | fn(live_id: &str, object_id: u64, object_nonce_id: &str, finder_username: &str, live_cookies: &str) -> zeroize::Zeroizing<alloc::string::String> | Join request. Keys are exactly those named for join.
 fn wechat_protocol::json_business_ret | fn(bytes: &[u8]) -> core::option::Option<i64> | Business `Ret` from a transfer JSON body, when that field is an integer.
 fn wechat_protocol::json_key_schema | fn(bytes: &[u8]) -> alloc::vec::Vec<(alloc::string::String, &'static str)> | Paths and JSON types. Arrays contribute their first element only. Depth stops at 8 and the list stops at 300. Values are not copied.
-fn wechat_protocol::live_comment_json | fn(text: &str) -> anyhow::Result<zeroize::Zeroizing<alloc::string::String>, &'static [&'static str]> | Refuses. `text` is accepted so a later evidenced body can send it unchanged. The notes do not name the body, so nothing is built and `text` is not copied into the error.
+fn wechat_protocol::live_comment_json | fn(text: &str) -> anyhow::Result<zeroize::Zeroizing<alloc::string::String>, (&'static [&'static str], &'static [&'static str])> | Refuses. `text` is not copied into the error. Known keys are [`LIVE_COMMENT_KNOWN_KEYS`]; the rest of `msg` is [`LIVE_COMMENT_MISSING_KEYS`].
 fn wechat_protocol::live_info_json | fn(live_id: &str) -> zeroize::Zeroizing<alloc::string::String> | Live info. The body is only `live_id`.
-fn wechat_protocol::live_like_json | fn() -> anyhow::Result<zeroize::Zeroizing<alloc::string::String>, &'static [&'static str]> | Refuses. The route notes do not contain these body keys.
+fn wechat_protocol::live_like_json | fn(live_id: &str, object_id: u64, live_cookies: &str, count: u32) -> zeroize::Zeroizing<alloc::string::String> | Live like. `finder_username` is omitted: that key is only for the anchor. `count` and `accumulate_like_count` are decimal strings. Keys are written as evidenced; a key that already starts with an uppercase letter is not rewritten.
 fn wechat_protocol::live_msg_json | fn(live_id: &str, object_id: u64, object_nonce_id: &str, finder_username: &str, live_cookies: &str) -> zeroize::Zeroizing<alloc::string::String> | One live message pull. Same keys as join. No polling fields.
 fn wechat_protocol::live_object_json | fn(post: &wechat_protocol::client::channels::ChannelsPost, millis: u64) -> anyhow::Result<alloc::string::String> | Live-object detail. `pull_scene` is 1 and `finder_basereq.scene` is 142.
 fn wechat_protocol::live_square_json | fn(millis: u64) -> anyhow::Result<alloc::string::String> | Live square. No `is_security_check`: that native field is unknown.

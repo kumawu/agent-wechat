@@ -2,6 +2,7 @@ use super::*;
 use md5::Digest;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use wechat_protocol::{AccountState, ChannelsLiveCall, ChannelsLiveReply};
 
 struct Count(AtomicUsize);
@@ -237,7 +238,8 @@ fn a_write_with_cookies_reports_missing_keys_and_hides_text() {
         )
         .unwrap_err();
     let missing = error.downcast_ref::<ChannelsLiveKeysMissing>().unwrap();
-    assert_eq!(missing.keys, LIVE_COMMENT_UNEVIDENCED_KEYS);
+    assert_eq!(missing.known, LIVE_COMMENT_KNOWN_KEYS);
+    assert_eq!(missing.missing, LIVE_COMMENT_MISSING_KEYS);
     no_sentinel(&error.to_string());
     no_sentinel(&format!("{missing:?}"));
     let like = core
@@ -255,11 +257,60 @@ fn a_write_with_cookies_reports_missing_keys_and_hides_text() {
             },
         )
         .unwrap_err();
-    assert_eq!(
-        like.downcast_ref::<ChannelsLiveKeysMissing>().unwrap().keys,
-        LIVE_LIKE_UNEVIDENCED_KEYS
-    );
+    assert_eq!(like.to_string(), codes::CHANNELS_LIVE_BAD_REQUEST.as_str());
     assert_eq!(count.0.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn square_rows_slide_for_five_minutes_and_stop_at_fifteen() {
+    let (_tmp, core, _) = fixture();
+    let generation = core.ownership_generation.clone();
+    let account = "one";
+    let born = Instant::now() - Duration::from_secs(10 * 60);
+    let used = Instant::now() - Duration::from_secs(4 * 60);
+    memory::testing_seed_span(&generation, account, born, used);
+    assert_eq!(
+        memory::testing_square_len(&generation, account, Instant::now()),
+        1
+    );
+    assert!(memory::testing_ticket_cached(&generation, account));
+    let idle = Instant::now() - Duration::from_secs(6 * 60);
+    memory::testing_seed_span(&generation, account, Instant::now(), idle);
+    assert_eq!(
+        memory::testing_square_len(&generation, account, Instant::now()),
+        0
+    );
+    assert!(memory::testing_ticket_cached(&generation, account));
+    assert!(memory::testing_home_cached(&generation, account));
+    let old = Instant::now() - Duration::from_secs(16 * 60);
+    memory::testing_seed_span(&generation, account, old, Instant::now());
+    assert_eq!(
+        memory::testing_square_len(&generation, account, Instant::now()),
+        0
+    );
+    assert!(memory::testing_ticket_cached(&generation, account));
+}
+
+#[test]
+fn a_square_entry_reuses_the_home_page_until_that_transfer_is_rejected() {
+    let (_tmp, core, _) = fixture();
+    let generation = core.ownership_generation.clone();
+    memory::testing_seed_span(&generation, "one", Instant::now(), Instant::now());
+    let plan = core
+        .plan_from_square("one", Kind::LiveObject, 0, None)
+        .unwrap();
+    assert!(matches!(plan.target, ChannelsPageTarget::Home));
+    assert!(plan.used_home);
+    memory::with_slot(&generation, "one", Instant::now(), |slot| {
+        memory::reject_home(slot, 9);
+        Ok(())
+    })
+    .unwrap();
+    let again = core
+        .plan_from_square("one", Kind::LiveObject, 0, None)
+        .unwrap();
+    assert!(matches!(again.target, ChannelsPageTarget::Post(_)));
+    assert!(!again.used_home);
 }
 
 #[test]
@@ -286,5 +337,13 @@ fn an_expired_square_cache_drops_live_ids() {
         codes::CHANNELS_LIVE_SQUARE_INDEX.as_str()
     );
     no_sentinel(&error.to_string());
+    assert!(memory::testing_ticket_cached(
+        &core.ownership_generation,
+        "one"
+    ));
+    assert!(memory::testing_home_cached(
+        &core.ownership_generation,
+        "one"
+    ));
     assert_eq!(count.0.load(Ordering::SeqCst), 0);
 }
