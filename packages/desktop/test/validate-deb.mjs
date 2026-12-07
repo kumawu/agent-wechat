@@ -9,7 +9,7 @@ const names = execFileSync("tar", ["-t"], { input: files, encoding: "utf8" }).sp
 const architecture = execFileSync("dpkg-deb", ["--field", path, "Architecture"], { encoding: "utf8" }).trim();
 const machine = { amd64: 62, arm64: 183 }[architecture];
 assert.ok(machine, `Unsupported DEB architecture: ${architecture}`);
-for (const suffix of ["usr/bin/agent-wechat", ...["wx", "ffmpeg", "ffprobe"].map((name) => `usr/lib/AgentWechat/bin/${name}`)]) {
+for (const suffix of ["usr/bin/agent-wechat", ...["wx", "ffmpeg", "ffprobe"].map((name) => `usr/lib/AgentWechatKumawu/bin/${name}`)]) {
   const entry = names.find((name) => name === suffix || name.endsWith("/" + suffix));
   assert.ok(entry, `Missing executable: ${suffix}`);
   const bytes = execFileSync("tar", ["-xOf", "-", entry], { input: files, maxBuffer: 256 * 1024 * 1024 });
@@ -20,11 +20,11 @@ for (const suffix of ["usr/bin/agent-wechat", ...["wx", "ffmpeg", "ffprobe"].map
 }
 assert.ok(names.some((name) => name.endsWith("/usr/bin/agent-wechat") || name === "usr/bin/agent-wechat"));
 for (const helper of ["wx", "ffmpeg", "ffprobe"]) {
-  assert.ok(names.some((name) => name.endsWith(`/usr/lib/AgentWechat/bin/${helper}`) || name === `usr/lib/AgentWechat/bin/${helper}`));
+  assert.ok(names.some((name) => name.endsWith(`/usr/lib/AgentWechatKumawu/bin/${helper}`) || name === `usr/lib/AgentWechatKumawu/bin/${helper}`));
   assert.ok(!names.some((name) => name.endsWith(`/usr/bin/${helper}`) || name === `usr/bin/${helper}`), "Helpers must not replace system commands");
 }
 for (const sound of ["AgentWechatSoftPair.wav", "AgentWechatSoftRing.wav"]) {
-  const soundEntry = names.find((name) => name.endsWith(`/usr/lib/AgentWechat/sounds/${sound}`) || name === `usr/lib/AgentWechat/sounds/${sound}`);
+  const soundEntry = names.find((name) => name.endsWith(`/usr/lib/AgentWechatKumawu/sounds/${sound}`) || name === `usr/lib/AgentWechatKumawu/sounds/${sound}`);
   assert.ok(soundEntry, `Missing bundled notification sound: ${sound}`);
   assert.deepEqual(execFileSync("tar", ["-xOf", "-", soundEntry], { input: files }), readFileSync(new URL(`../src-tauri/sounds/${sound}`, import.meta.url)));
 }

@@ -412,6 +412,40 @@ impl AsyncAccountRequest {
         /// Send one pat. A lost reply is an uncertain outcome; never retry it.
         send_pat(chat: &str, patted: &str, client_id: &str) -> crate::pat::SendPatResponse);
     scoped!(
+        /// Read the first page of this account's Moments timeline. Counts only.
+        probe_moments_timeline() -> crate::moments_timeline::TimelinePage);
+    scoped!(
+        /// Read one page of this account's Moments timeline.
+        read_moments_timeline(max_id: u64) -> crate::sns::SnsPage);
+    scoped!(
+        /// Read one page of one person's Moments posts.
+        read_moments_user_page(username: &str, max_id: u64) -> crate::sns::SnsPage);
+    scoped!(
+        /// Read one Moments post.
+        read_moments_object(id: u64) -> crate::sns::SnsPost);
+    scoped!(
+        /// Read one Moments sync reply. The payload is not interpreted.
+        read_moments_sync() -> Vec<u8>);
+    scoped!(
+        /// Read one Moments reply body without interpreting it.
+        read_moments_reply(
+            kind: crate::sns::MomentsReadKind,
+            username: Option<&str>,
+            id: u64
+        ) -> Vec<u8>);
+    scoped!(
+        /// Upload one Moments image.
+        upload_moments_image(bytes: &[u8], client_id: &str) -> crate::sns::UploadedImage);
+    scoped!(
+        /// Publish one Moments post.
+        post_moments(xml: &str, private: bool, client_id: &str) -> crate::sns::SnsPost);
+    scoped!(
+        /// Like a post or add a comment.
+        comment_on_moment(id: u64, action: u64, text: &str, reply_id: u64, created_at: u32) -> ());
+    scoped!(
+        /// Remove a like or delete a post.
+        operate_on_moment(id: u64, op_type: u64) -> ());
+    scoped!(
         /// Tell the server a conversation was read.
         notify_read_session(request: &crate::SessionReadNotification) -> crate::SessionReadReply);
     scoped!(

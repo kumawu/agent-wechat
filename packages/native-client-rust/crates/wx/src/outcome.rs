@@ -14,6 +14,7 @@ struct Error {
     message: String,
     retryable: Option<bool>,
     next: Vec<String>,
+    extra: serde_json::Map<String, Value>,
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -31,6 +32,7 @@ pub struct ClassifiedError {
     pub message: String,
     pub retryable: bool,
     pub next: Vec<String>,
+    pub extra: serde_json::Map<String, Value>,
 }
 
 pub fn failure(exit: i32, code: &str, message: &str) -> anyhow::Error {
@@ -40,6 +42,47 @@ pub fn failure(exit: i32, code: &str, message: &str) -> anyhow::Error {
         message: message.into(),
         retryable: None,
         next: Vec::new(),
+        extra: serde_json::Map::new(),
+    }
+    .into()
+}
+
+const DETAIL_KEYS: &[&str] = &[
+    "cgi",
+    "cgiId",
+    "failure",
+    "ret",
+    "serviceCode",
+    "envelopeRet",
+    "httpStatus",
+    "errMsg",
+];
+
+/// A non-success daemon body. Known detail fields are kept and named in the message.
+pub fn daemon_failure(exit: i32, code: &str, message: &str, body: &Value) -> anyhow::Error {
+    let error = &body["error"];
+    let mut extra = serde_json::Map::new();
+    let mut parts = Vec::new();
+    for key in DETAIL_KEYS {
+        if let Some(value) = error.get(*key) {
+            if !value.is_null() {
+                extra.insert((*key).to_owned(), value.clone());
+                parts.push(format!("{key}={value}"));
+            }
+        }
+    }
+    let message = if parts.is_empty() {
+        message.to_owned()
+    } else {
+        format!("{message} ({})", parts.join(" "))
+    };
+    Error {
+        exit,
+        code: code.into(),
+        message,
+        retryable: None,
+        next: Vec::new(),
+        extra,
     }
     .into()
 }
@@ -57,6 +100,7 @@ pub fn failure_with_next(
         message: message.into(),
         retryable: Some(retryable),
         next,
+        extra: serde_json::Map::new(),
     }
     .into()
 }
@@ -86,6 +130,7 @@ pub fn describe(error: &anyhow::Error) -> ClassifiedError {
             message,
             retryable: structured.retryable.unwrap_or(structured.exit == 3),
             next: structured.next.clone(),
+            extra: structured.extra.clone(),
         };
     }
     if error.downcast_ref::<reqwest::Error>().is_some() {
@@ -95,6 +140,7 @@ pub fn describe(error: &anyhow::Error) -> ClassifiedError {
             message: format!("{error:#}"),
             retryable: true,
             next: Vec::new(),
+            extra: serde_json::Map::new(),
         };
     }
     let message = error.to_string();
@@ -136,6 +182,7 @@ pub fn describe(error: &anyhow::Error) -> ClassifiedError {
         message: full,
         retryable: exit == 3,
         next: Vec::new(),
+        extra: serde_json::Map::new(),
     }
 }
 
@@ -174,6 +221,9 @@ pub fn json_error(described: &ClassifiedError) -> Value {
     if described.exit == 1 && described.code == "operation_failed" {
         error["report"] = json!("wx feedback --json");
     }
+    for (key, value) in &described.extra {
+        error[key] = value.clone();
+    }
     json!({ "error": error })
 }
 pub fn human_error_hint(described: &ClassifiedError) -> Option<&'static str> {
@@ -210,6 +260,28 @@ mod tests {
             classify(&anyhow::anyhow!("account_not_configured: none")).1,
             "account_not_configured"
         );
+    }
+    #[test]
+    fn a_daemon_rejection_keeps_the_service_fields() {
+        let body = json!({"error":{"code":"moments_rejected","cgi":"mmsnsuserpage","cgiId":212,"failure":"server","ret":-2,"serviceCode":-2,"errMsg":"nope"}});
+        let error = daemon_failure(
+            3,
+            "moments_rejected",
+            "daemon request failed (502 Bad Gateway): moments_rejected",
+            &body,
+        );
+        let described = describe(&error);
+        assert_eq!(described.extra["cgi"], "mmsnsuserpage");
+        assert_eq!(described.extra["ret"], -2);
+        assert!(described.message.contains("ret=-2"));
+        assert!(described.message.contains("cgi=\"mmsnsuserpage\""));
+        let payload = json_error(&described);
+        assert_eq!(payload["error"]["failure"], "server");
+        assert_eq!(payload["error"]["errMsg"], "nope");
+        assert!(!payload["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("wxid"));
     }
     #[test]
     fn structured_errors_preserve_retryable_and_next_steps() {

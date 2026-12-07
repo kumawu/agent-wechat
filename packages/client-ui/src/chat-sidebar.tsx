@@ -20,6 +20,7 @@ export function ChatsRail({
   account,
   here,
   section,
+  lab,
   listRoute,
   requests,
   accountMenu,
@@ -30,6 +31,7 @@ export function ChatsRail({
   account: Account | undefined;
   here: { server: string; account: string };
   section: "chats" | "contacts";
+  lab: boolean;
   listRoute: Route;
   requests: ReturnType<typeof useContactRequests>;
   accountMenu: boolean;
@@ -40,8 +42,11 @@ export function ChatsRail({
       <div className="brand" title="AgentWechat">
         <Logo />
       </div>
-      <button className={`nav-btn ${section === "chats" ? "active" : ""}`} aria-label={t("main.chats")} onClick={() => router.push(listRoute)}>
+      <button className={`nav-btn ${section === "chats" && !lab ? "active" : ""}`} aria-label={t("main.chats")} onClick={() => router.push(listRoute)}>
         <Icon name="chat" />
+      </button>
+      <button type="button" className={`nav-btn ${lab ? "active" : ""}`} aria-label={t("lab.title")} onClick={() => router.push({ name: "lab", ...here })}>
+        <Icon name="sliders" />
       </button>
       <button
         className={`nav-btn ${section === "contacts" ? "active" : ""}`}

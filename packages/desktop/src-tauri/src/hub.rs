@@ -433,6 +433,10 @@ pub async fn start(
         .arg(&server_config)
         .arg("--listen")
         .arg(format!("127.0.0.1:{}", config.local_port))
+        // This test build's page calls the gated probes. The routes stay
+        // refused until these switches, and each probe keeps its own gates.
+        .arg("--channels-live-probe")
+        .arg("--moments-probe")
         .arg("--token-stdin")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())

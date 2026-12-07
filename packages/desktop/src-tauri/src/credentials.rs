@@ -1,6 +1,6 @@
 use anyhow::{Context, Result};
 use zeroize::Zeroizing;
-const SERVICE: &str = "io.github.thisnick.agent-wechat";
+const SERVICE: &str = "io.github.kumawu.agent-wechat";
 
 pub fn read(installation: &str, connection: &str) -> Result<Option<Zeroizing<String>>> {
     let entry = keyring::Entry::new(SERVICE, &format!("{installation}:{connection}"))

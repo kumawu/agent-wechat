@@ -15,6 +15,7 @@
 //! | Send text | [`NativeClient::send_text`], [`TextSendResult`] |
 //! | Contacts and rooms | [`NativeClient::lookup_contacts`], [`NativeClient::lookup_room`] |
 //! | Attachments | [`media`], [`media_send`], [`NativeClient::send_file`] |
+//! | Moments | Not implemented. [`moments::unavailable`] submits nothing |
 //! | Logout and shutdown | [`NativeClient::logout`], [`NativeClient::shutdown`] |
 //! | Classify a failure | [`ServiceRejected`], [`is_session_rejected`], [`AccountInterrupted`], [`NativeRequestNotSubmitted`] |
 //! | Low-level encoding | [`wire`], [`protobuf`] |
@@ -93,9 +94,15 @@ pub mod forward;
 pub mod media;
 pub mod media_send;
 pub mod mmtls;
+pub mod moments;
+pub mod moments_timeline;
 mod notice;
 pub mod openim;
 pub mod pat;
+pub mod sns;
+mod sns_object;
+mod sns_sync;
+mod sns_write;
 pub use openim::{OpenImContact, OpenImServiceError};
 pub mod protobuf;
 pub mod push;

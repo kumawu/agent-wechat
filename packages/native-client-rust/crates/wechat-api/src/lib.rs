@@ -16,6 +16,8 @@ mod http_interface_tests;
 #[cfg(test)]
 mod http_route_table;
 mod media;
+mod moments;
+mod moments_probe;
 mod read_state;
 mod routing;
 #[cfg(test)]
@@ -91,6 +93,7 @@ pub fn version() -> Version {
             "events",
             "scoped-tokens",
             "config",
+            "moments",
         ]
         .into_iter()
         .filter(|capability| *capability != "official-profile-login" || cfg!(target_os = "linux"))
@@ -105,6 +108,7 @@ struct App {
     token_hash: [u8; 32],
     call_tickets: calls::CallSocketTickets,
     channels_live_probe: bool,
+    moments_probe: bool,
 }
 #[derive(Clone)]
 struct Claims {
@@ -893,7 +897,7 @@ fn call_routes() -> Router<App> {
     calls::routes()
 }
 pub fn router(core: Arc<Core>, token: &str) -> Router {
-    router_with_channels_probe(core, token, false)
+    router_with_probes(core, token, false, false)
 }
 
 /// Same router as [`router`], with the Channels live probe enabled when `channels_live_probe` is set.
@@ -902,11 +906,27 @@ pub fn router_with_channels_probe(
     token: &str,
     channels_live_probe: bool,
 ) -> Router {
+    router_with_probes(core, token, channels_live_probe, false)
+}
+
+/// Same router, with the read-only Moments timeline probe enabled.
+pub fn router_with_probe(core: Arc<Core>, token: &str, moments_probe: bool) -> Router {
+    router_with_probes(core, token, false, moments_probe)
+}
+
+/// Same router, with each development probe enabled only when its flag is set.
+pub fn router_with_probes(
+    core: Arc<Core>,
+    token: &str,
+    channels_live_probe: bool,
+    moments_probe: bool,
+) -> Router {
     let app = App {
         core,
         token_hash: Sha256::digest(token.as_bytes()).into(),
         call_tickets: calls::CallSocketTickets::default(),
         channels_live_probe,
+        moments_probe,
     };
     let routes = Router::new()
         .api_route("/health", get(|| async { Json(json!({"status":"ok"})) }))
@@ -964,6 +984,8 @@ pub fn router_with_channels_probe(
         .merge(forwards::routes())
         .merge(groups::routes())
         .merge(contact_requests::routes())
+        .merge(moments::routes())
+        .merge(moments_probe::routes())
         .merge(call_routes())
         .with_state(app.clone());
     // Resolve aliases before route matching so scope checks and vault AAD always

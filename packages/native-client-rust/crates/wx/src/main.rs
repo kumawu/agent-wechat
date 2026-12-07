@@ -15,6 +15,7 @@ mod calls_cli;
 mod cli_help;
 mod client_actions;
 mod media_cli;
+mod moments_cli;
 use media_cli::private_media_output;
 mod completions;
 mod config;
@@ -144,12 +145,9 @@ enum Command {
         /// Allow the Channels live probe. Also set by AGENT_WECHAT_CHANNELS_LIVE_PROBE=1.
         #[arg(long)]
         channels_live_probe: bool,
-    },
-    /// Hidden development commands.
-    #[command(hide = true)]
-    Dev {
-        #[command(subcommand)]
-        command: dev_cli::DevCommand,
+        /// Allow one read-only Moments timeline probe. Also set by AGENT_WECHAT_MOMENTS_PROBE=1.
+        #[arg(long)]
+        moments_probe: bool,
     },
     /// Start, restart, inspect, stop or install the local background daemon.
     Daemon {
@@ -253,6 +251,17 @@ enum Command {
         /// Continue from the next-page cursor of the previous result.
         #[arg(long)]
         cursor: Option<String>,
+    },
+    /// Read and publish Moments posts, and like or comment on one.
+    Moments {
+        #[command(subcommand)]
+        command: moments_cli::MomentsCommand,
+    },
+    #[command(hide = true)]
+    /// Hidden development commands.
+    Dev {
+        #[command(subcommand)]
+        command: dev_cli::DevCommand,
     },
     /// Read or send messages and retrieve their attachments.
     Messages {
@@ -1671,10 +1680,11 @@ impl Remote {
             } else {
                 3
             };
-            return Err(failure(
+            return Err(outcome::daemon_failure(
                 exit,
                 error_code,
                 &format!("daemon request failed ({code}): {error_code}"),
+                &error,
             ));
         }
         Ok(response)
@@ -1872,6 +1882,7 @@ async fn serve(
     json: bool,
     parent: Option<parent_watch::ParentWatch>,
     channels_live_probe: bool,
+    moments_probe: bool,
 ) -> Result<()> {
     let supplied = if token_stdin {
         if config.token_explicit {
@@ -1916,7 +1927,10 @@ async fn serve(
             .ok()
             .as_deref()
             == Some("1");
-    let router = wechat_api::router_with_channels_probe(core.clone(), &token, channels_live_probe);
+    let moments_probe =
+        moments_probe || std::env::var("AGENT_WECHAT_MOMENTS_PROBE").ok().as_deref() == Some("1");
+    let router =
+        wechat_api::router_with_probes(core.clone(), &token, channels_live_probe, moments_probe);
     let local = axum::serve(listener, router.clone())
         .with_graceful_shutdown(shutdown(core.clone(), parent));
     let serve_result: Result<()> = async {

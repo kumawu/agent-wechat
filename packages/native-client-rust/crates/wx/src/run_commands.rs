@@ -689,6 +689,7 @@ pub(crate) async fn dispatch(
         Command::Chats { command } => chats(r, settings, command).await?,
         Command::MediaJobs { command } => job_commands::media_jobs(r, command).await?,
         Command::AccountOperations { command } => job_commands::operation(r, command).await?,
+        Command::Moments { command } => moments_cli::run(r, command).await?,
         Command::Messages { command } => {
             return messages(r, settings, command, output, count_send).await
         }

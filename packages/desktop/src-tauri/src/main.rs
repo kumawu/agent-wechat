@@ -1366,7 +1366,7 @@ fn install_cli(binaries: &std::path::Path) -> Result<String> {
         let directory = PathBuf::from(
             std::env::var_os("LOCALAPPDATA").context("Local application folder is unavailable")?,
         )
-        .join("AgentWechat/bin");
+        .join("AgentWechatKumawu/bin");
         std::fs::create_dir_all(&directory)?;
         std::fs::copy(source, directory.join("wx.exe"))?;
         let (environment, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey("Environment")?;

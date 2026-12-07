@@ -17,7 +17,8 @@ export type RouteName =
   | "contacts"
   | "friend-requests"
   | "new-chat"
-  | "settings";
+  | "settings"
+  | "lab";
 
 export type Route =
   | { name: "servers" }
@@ -31,7 +32,8 @@ export type Route =
   | { name: "contacts"; server: string; account: string }
   | { name: "friend-requests"; server: string; account: string }
   | { name: "new-chat"; server: string; account: string }
-  | { name: "settings"; server: string; account: string };
+  | { name: "settings"; server: string; account: string }
+  | { name: "lab"; server: string; account: string };
 
 /** Every route that belongs to one account on one server. */
 export type AccountRoute = Exclude<Route, { name: "servers" | "accounts" }>;
@@ -107,6 +109,11 @@ export const routeTable: readonly RouteEntry[] = [
     pattern: "/{server}/{account}/settings",
     name: "settings",
     description: "Settings for the app, the hub and the account.",
+  },
+  {
+    pattern: "/{server}/{account}/lab",
+    name: "lab",
+    description: "Experimental Moments and Channels live controls for a test account.",
   },
 ];
 

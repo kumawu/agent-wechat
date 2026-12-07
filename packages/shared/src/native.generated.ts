@@ -2636,6 +2636,237 @@ userId: string,
  * its avatar. Defaults to that member's latest message in the chat.
  */
 referenceMessageId?: string, };
+export type MomentVisibilityMode = "friends" | "private" | "shareWith" | "exclude";
+export type MomentVisibility = {
+/**
+ * `friends`, `private`, `shareWith` or `exclude`. Defaults to `friends`.
+ */
+mode: MomentVisibilityMode,
+/**
+ * Usernames for `shareWith` and `exclude`. Empty for `friends` and `private`.
+ */
+usernames: Array<string>, };
+export type MomentImage = {
+/**
+ * Image id, stable for this post.
+ */
+id: string,
+/**
+ * `image/jpeg`, `image/png` or `image/webp`.
+ */
+contentType: string,
+/**
+ * Decoded size in bytes.
+ */
+byteLength: number,
+/**
+ * Lowercase hex SHA-256 of the decoded bytes. Empty when the image is only a remote reference.
+ */
+sha256: string,
+/**
+ * Remote image address. Absent when this process stored the bytes itself.
+ */
+url?: string,
+/**
+ * Smaller preview address, when the service sent one.
+ */
+thumbUrl?: string, };
+export type MomentLike = {
+/**
+ * Username of the account that liked the post.
+ */
+userId: string,
+/**
+ * When the like was recorded, as Unix seconds.
+ */
+createdAt: number, };
+export type MomentComment = {
+/**
+ * Comment id, stable for this post.
+ */
+id: string,
+/**
+ * Username of the account that wrote the comment.
+ */
+userId: string,
+/**
+ * Comment text.
+ */
+text: string,
+/**
+ * The comment this one replies to, when it is a reply.
+ */
+replyTo?: string,
+/**
+ * When the comment was recorded, as Unix seconds.
+ */
+createdAt: number, };
+export type Moment = {
+/**
+ * Post id. Pass it back unchanged to like, unlike or comment.
+ */
+id: string,
+/**
+ * Username of the author.
+ */
+authorId: string,
+/**
+ * Post text. Empty when the post is images only.
+ */
+text: string,
+/**
+ * Images, in the order they were published.
+ */
+images: Array<MomentImage>,
+/**
+ * Who can see the post.
+ */
+visibility: MomentVisibility,
+/**
+ * When the post was published, as Unix seconds.
+ */
+createdAt: number,
+/**
+ * Likes, oldest first.
+ */
+likes: Array<MomentLike>,
+/**
+ * Comments and replies, oldest first.
+ */
+comments: Array<MomentComment>, };
+export type MomentPage = {
+/**
+ * Posts on this page.
+ */
+items: Array<Moment>,
+/**
+ * Pass as `cursor` to read the next, older page. Absent on the last page.
+ */
+nextCursor?: string, };
+export type MomentQuery = {
+/**
+ * List this person's posts. Omit for the timeline of posts this account can see.
+ */
+username?: string,
+/**
+ * Continue after this post id, from the previous page's `nextCursor`.
+ */
+cursor?: string,
+/**
+ * How many posts to return, from 1 to 50. Defaults to 20.
+ */
+limit?: number, };
+export type MomentImageInput = {
+/**
+ * `image/jpeg`, `image/png` or `image/webp`.
+ */
+contentType: string,
+/**
+ * Standard base64 of the image, at most 1 MiB decoded. No `data:` prefix.
+ */
+dataBase64: string, };
+export type PostMomentRequest = {
+/**
+ * Post text, at most 10,000 bytes. Required when `images` is empty.
+ */
+text: string,
+/**
+ * Up to 9 images, in display order.
+ */
+images: Array<MomentImageInput>,
+/**
+ * Who can see the post. Defaults to friends.
+ */
+visibility: MomentVisibility, };
+export type MomentCommentRequest = {
+/**
+ * Comment text, at most 1,000 bytes.
+ */
+text: string,
+/**
+ * Comment id to reply to, on the same post.
+ */
+replyTo?: string, };
+export type MomentsShapeKind = "timeline" | "user" | "detail";
+export type MomentsShapeRequest = {
+/**
+ * `timeline`, `user` or `detail`.
+ */
+kind: MomentsShapeKind,
+/**
+ * Page cursor for a timeline or a user page. Zero when omitted.
+ */
+cursor?: string,
+/**
+ * Person for a user page. Not copied into the result.
+ */
+username?: string,
+/**
+ * Post id for a detail read.
+ */
+id?: string, };
+export type MomentsFieldShape = {
+/**
+ * Field number.
+ */
+number: number,
+/**
+ * `varint`, `bytes`, `fixed32` or `fixed64`.
+ */
+wire: string,
+/**
+ * Byte length of a length-delimited field.
+ */
+len?: number,
+/**
+ * Decimal value of a varint.
+ */
+varint?: string,
+/**
+ * Nested fields when the bytes are themselves a message.
+ */
+fields: Array<MomentsFieldShape>,
+/**
+ * Element names when the bytes are XML. Text and attributes are omitted.
+ */
+tags: Array<string>, };
+export type MomentsShapeReport = {
+/**
+ * Short CGI name.
+ */
+cgi: string,
+/**
+ * CGI number.
+ */
+cgiId: number,
+/**
+ * `server`, `decode` or `transport` when the read did not yield a normal body.
+ */
+failure?: string,
+/**
+ * `BaseResponse` return code when the body had one.
+ */
+ret?: number,
+/**
+ * Outer envelope return code when that layer rejected the call.
+ */
+envelopeRet?: number,
+/**
+ * HTTP status when the short link did not return 200.
+ */
+httpStatus?: number,
+/**
+ * Server error text, when it was kept.
+ */
+errMsg?: string,
+/**
+ * Top-level fields and their nested lengths.
+ */
+fields: Array<MomentsFieldShape>,
+/**
+ * Milliseconds until this result.
+ */
+elapsedMs: number, };
 export type MessageForwardMode = "separate" | "combine";
 export type MessageForwardRequest = {
 /**

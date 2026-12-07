@@ -757,6 +757,20 @@ export const scenes = [
     mask: (page) => [page.getByText(/^http:\/\/127\.0\.0\.1:\d+$/), page.locator(".cache-usage")],
   },
   {
+    name: "test-features",
+    route: "lab",
+    description: "The experimental Moments and Channels live page, with writes off.",
+    viewports: ["desktop"],
+    setup: standardWorld,
+    target: () => ({ account: ACCOUNT.id }),
+    ready: async ({ page, expect }) => {
+      await expect(page.getByRole("heading", { name: "Moments" })).toBeVisible();
+      await expect(page.getByText("Experimental features. Test accounts only.")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Publish" })).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Join room" })).toBeDisabled();
+    },
+  },
+  {
     name: "hub-picker",
     route: "servers",
     // The app leaves the hub picker's address when it starts with a hub open, so open

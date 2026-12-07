@@ -15,6 +15,7 @@ const samples = {
   "friend-requests": { server: "hub-1", account: "account-1" },
   "new-chat": { server: "hub-1", account: "account-1" },
   settings: { server: "hub-1", account: "account-1" },
+  lab: { server: "hub-1", account: "account-1" },
 };
 
 test("every route in the table round-trips through its address", () => {
@@ -40,6 +41,7 @@ test("addresses follow the published patterns", () => {
   assert.equal(formatRoute({ name: "contacts", server: "s", account: "a" }), "#/s/a/contacts");
   assert.equal(formatRoute({ name: "new-chat", server: "s", account: "a" }), "#/s/a/new-chat");
   assert.equal(formatRoute({ name: "settings", server: "s", account: "a" }), "#/s/a/settings");
+  assert.equal(formatRoute({ name: "lab", server: "s", account: "a" }), "#/s/a/lab");
 });
 
 test("identifiers are percent-encoded, including group IDs and separators", () => {
@@ -125,6 +127,6 @@ test("route kinds separate account routes, signed-in routes and full views", () 
   assert.deepEqual(kinds("login"), [true, false, false]);
   assert.deepEqual(kinds("settings"), [true, true, false]);
   assert.deepEqual(kinds("new-chat"), [true, true, false]);
-  for (const name of ["chats", "chat", "message", "media", "info", "contacts"]) assert.deepEqual(kinds(name), [true, true, true], name);
+  for (const name of ["chats", "chat", "message", "media", "info", "contacts", "lab"]) assert.deepEqual(kinds(name), [true, true, true], name);
   assert.equal(isAccountRoute(null), false);
 });

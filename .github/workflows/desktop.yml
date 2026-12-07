@@ -250,7 +250,7 @@ jobs:
         run: |
           mkdir -p artifacts/desktop-validation
           case "${{ runner.os }}" in
-            macOS) ditto -c -k --keepParent packages/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/AgentWechat.app artifacts/desktop-validation/AgentWechat-macos-arm64-unsigned.zip ;;
+            macOS) ditto -c -k --keepParent packages/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/macos/AgentWechatKumawu.app artifacts/desktop-validation/AgentWechat-macos-arm64-unsigned.zip ;;
             Windows) cp packages/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/nsis/*.exe artifacts/desktop-validation/ ;;
             Linux) cp packages/desktop/src-tauri/target/${{ matrix.target }}/release/bundle/deb/*.deb artifacts/desktop-validation/ ;;
           esac
@@ -512,8 +512,8 @@ jobs:
       - name: Notarize, staple and assess final app and DMG
         run: |
           VERSION=$(node -p "require('./packages/cli/package.json').version")
-          bash packages/desktop/scripts/macos-notarize.sh packages/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/AgentWechat.app artifacts/desktop-release "$VERSION"
-          tar -czf "artifacts/desktop-release/AgentWechat-v$VERSION-macos-arm64.app.tar.gz" -C packages/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/macos AgentWechat.app
+          bash packages/desktop/scripts/macos-notarize.sh packages/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/macos/AgentWechatKumawu.app artifacts/desktop-release "$VERSION"
+          tar -czf "artifacts/desktop-release/AgentWechat-v$VERSION-macos-arm64.app.tar.gz" -C packages/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/macos AgentWechatKumawu.app
           node packages/desktop/scripts/sign-updates.mjs artifacts/desktop-release macos-arm64
           node packages/desktop/scripts/manifest.mjs artifacts/desktop-release macos-arm64
         env:

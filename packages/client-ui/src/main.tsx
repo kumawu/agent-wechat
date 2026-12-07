@@ -3,6 +3,8 @@ import { ContactDetailDialog } from "./contact-detail-dialog.tsx";
 import { OmniSearch } from "./omni-search.tsx";
 import "./contact-requests.css";
 import { ChatsRail, ChatsSidebar } from "./chat-sidebar.tsx";
+import { LabPage } from "./lab-page.tsx";
+import "./lab.css";
 import { conversationCategory, conversationUnreadCounts, savedConversationCategories } from "./conversation-filters.ts";
 import { useThreadPinPreview } from "./thread-pinning.tsx";
 import { t, useLanguage } from "./i18n.ts";
@@ -523,6 +525,7 @@ function Chats({
   const view = isViewRoute(route) ? route : lastView.current;
   const callSplitActive = callStageOpen && callSplitChat && view.name !== "friend-requests";
   const section = view.name === "contacts" || view.name === "friend-requests" ? "contacts" : "chats";
+  const lab = view.name === "lab";
   const routeThread = "thread" in view ? view.thread : null;
   const mobile = routeThread !== null || view.name === "friend-requests";
   const details = view.name === "info";
@@ -553,7 +556,7 @@ function Chats({
     const narrow = window.matchMedia("(max-width: 720px)");
     const report = () => {
       const focusedThread =
-        section === "chats" && (!narrow.matches || mobile) && !settings && !newChat && !accountMenu && (!callStageOpen || callSplitActive)
+        section === "chats" && !lab && (!narrow.matches || mobile) && !settings && !newChat && !accountMenu && (!callStageOpen || callSplitActive)
           ? state.selected
           : null;
       void desktopInvoke("notifications_context", {
@@ -570,7 +573,7 @@ function Chats({
       narrow.removeEventListener("change", report);
       void desktopInvoke("notifications_context", { focus: null });
     };
-  }, [connection, state.account, state.selected, section, mobile, settings, newChat, accountMenu, callStageOpen, callSplitActive]);
+  }, [connection, state.account, state.selected, section, lab, mobile, settings, newChat, accountMenu, callStageOpen, callSplitActive]);
   useEffect(() => {
     if (state.account) connection.cache.saveView(state.account, { section, categories });
   }, [connection, state.account, section, categories]);
@@ -745,10 +748,10 @@ function Chats({
     const text = draftsNow.current[draftKey] ?? draft;
     if (
       (!text.trim() && !attachments.files.length && !stickerDraft && !contactCardDraft) ||
-      !!stickerDraft?.busy ||
-      !!contactCardDraft?.busy ||
+      stickerDraft?.busy ||
+      contactCardDraft?.busy ||
       (!text.trim() && !!reply) ||
-      !!attachments.submission ||
+      attachments.submission ||
       !state.account ||
       !state.selected ||
       !active ||
@@ -916,6 +919,7 @@ function Chats({
         account={account}
         here={here}
         section={section}
+        lab={lab}
         listRoute={listRoute}
         requests={requests}
         accountMenu={accountMenu}
@@ -973,7 +977,9 @@ function Chats({
           callSplitDragRef={callSplitDragRef}
         />
       )}
-      {view.name === "friend-requests" ? (
+      {lab && state.account ? (
+        <LabPage client={session.client} account={state.account} />
+      ) : view.name === "friend-requests" ? (
         <FriendRequests
           connection={connection}
           account={state.account!}

@@ -42,6 +42,8 @@ pnpm --filter @agent-wechat/desktop app:build --target YOUR_TARGET --bundles YOU
 | `x86_64-unknown-linux-gnu` | `deb` |
 | `aarch64-unknown-linux-gnu` | `deb` |
 
+This fork's macOS app is `AgentWechatKumawu.app` with bundle id `io.github.kumawu.agent-wechat`, so it can sit beside the official `AgentWechat.app`. The WeChat device type stays `UnifiedPCLinux`. For an unsigned disk image, leave Apple signing and notarization variables unset and use `aarch64-apple-darwin` with `dmg`. The image is under `packages/desktop/src-tauri/target/aarch64-apple-darwin/release/bundle/dmg/`.
+
 Media helpers are downloaded from the pinned FFmpeg static release and checked against committed SHA-256 hashes. Their licenses, upstream build information and source links accompany the app. Windows ARM64 uses x64 FFmpeg/FFprobe helpers through Windows emulation. Release Linux DEBs target Ubuntu 24.04 or newer compatible systems.
 
 ## Validation and releases

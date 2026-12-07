@@ -107,6 +107,24 @@ pub(crate) fn local_command(cli: &Cli, output: Output) -> Result<bool> {
             "--token-stdin is supported by serve and HTTP client commands",
         ));
     }
+    if let Command::Dev {
+        command:
+            dev_cli::DevCommand::PostPreview {
+                ref text,
+                ref visibility,
+            },
+    } = cli.command
+    {
+        output.print(&dev_cli::preview_post(text, visibility)?)?;
+        return Ok(true);
+    }
+    if let Command::Dev {
+        command: dev_cli::DevCommand::SyncPreview,
+    } = cli.command
+    {
+        output.print(&wechat_protocol::sns::preview_sync()?)?;
+        return Ok(true);
+    }
     if let Command::Feedback { open } = cli.command {
         feedback::run(open, cli.json)?;
         return Ok(true);
@@ -170,6 +188,7 @@ pub(crate) async fn host_command(
     match cli.command {
         Command::Serve {
             channels_live_probe,
+            moments_probe,
             ..
         } => {
             serve(
@@ -178,6 +197,7 @@ pub(crate) async fn host_command(
                 cli.json,
                 parent,
                 channels_live_probe,
+                moments_probe,
             )
             .await
         }

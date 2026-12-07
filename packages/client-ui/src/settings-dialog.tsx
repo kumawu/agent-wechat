@@ -52,6 +52,16 @@ export function SettingsDialog({
           <Button icon="close" label={t("main.closeSettings")} onClick={() => router.up(view)} />
         </div>
         <div className="modal-body">
+          <div className="setting">
+            <span>{t("lab.title")}</span>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => router.push({ name: "lab", server: connection.serverId, account: state.account ?? view.account })}
+            >
+              {t("lab.open")}
+            </button>
+          </div>
           <label className="setting">
             {t("main.appearance")}
             <select value={theme} onChange={(e) => setTheme(e.target.value)}>

@@ -233,6 +233,14 @@ pub(crate) fn find<T: std::error::Error + Send + Sync + 'static>(
         .or_else(|| error.chain().find_map(|cause| cause.downcast_ref::<T>()))
 }
 
+pub(crate) fn reject_shortlink_http(status: u16) -> anyhow::Result<()> {
+    if status == 200 {
+        Ok(())
+    } else {
+        Err(ShortlinkHttpStatus(status).into())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

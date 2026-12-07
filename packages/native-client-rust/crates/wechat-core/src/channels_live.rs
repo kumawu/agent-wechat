@@ -125,6 +125,21 @@ pub struct ChannelsLiveProbeReport {
     /// Qualities named by `live_sdk_info.sdk_params`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stream_qualities: Option<u32>,
+    /// One row per live-square object. Numbers and a stream flag only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub square_items: Option<Vec<ChannelsLiveSquareItem>>,
+}
+
+/// One live-square row safe to show. No ids, cookies, or addresses.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ChannelsLiveSquareItem {
+    /// Numeric `live_status`, when the object had one.
+    pub live_status: Option<i64>,
+    /// Numeric `online_cnt`, when the object had one.
+    pub online_count: Option<i64>,
+    /// Whether a stream address was present. The address is not included.
+    pub has_stream_url: bool,
 }
 
 /// A live comment was not sent. Names only: evidenced keys, then the ones still missing.
@@ -513,6 +528,17 @@ impl Core {
             report.live_info_count = Some(summary.live_info_count);
             report.live_statuses = Some(summary.live_statuses.clone());
             report.flags.has_live_info = summary.live_info_count > 0;
+            report.square_items = Some(
+                summary
+                    .hits()
+                    .iter()
+                    .map(|hit| ChannelsLiveSquareItem {
+                        live_status: hit.live_status(),
+                        online_count: hit.online_count(),
+                        has_stream_url: hit.has_stream_url(),
+                    })
+                    .collect(),
+            );
         }
         Ok(report)
     }

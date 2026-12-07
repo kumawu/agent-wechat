@@ -356,6 +356,8 @@ pub struct ChannelsSquareHit {
     nonce: Zeroizing<String>,
     finder_username: Zeroizing<String>,
     live_status: Option<i64>,
+    online_count: Option<i64>,
+    has_stream_url: bool,
 }
 
 impl fmt::Debug for ChannelsSquareHit {
@@ -384,6 +386,14 @@ impl ChannelsSquareHit {
     /// Numeric `live_status` for this object.
     pub fn live_status(&self) -> Option<i64> {
         self.live_status
+    }
+    /// Numeric `online_cnt` when the object names one.
+    pub fn online_count(&self) -> Option<i64> {
+        self.online_count
+    }
+    /// Whether this object carried a stream address. The address is not kept.
+    pub fn has_stream_url(&self) -> bool {
+        self.has_stream_url
     }
 }
 
@@ -479,7 +489,27 @@ fn square_hit(object: &Value) -> ChannelsSquareHit {
         nonce: Zeroizing::new(nonce),
         finder_username: Zeroizing::new(finder_username),
         live_status: shape::live_status_at(object),
+        online_count: number_key(object, &["online_cnt", "onlineCnt"])
+            .or_else(|| live_info.and_then(|info| number_key(info, &["online_cnt", "onlineCnt"]))),
+        has_stream_url: stream_present(object) || live_info.is_some_and(stream_present),
     }
+}
+
+fn number_key(value: &Value, keys: &[&str]) -> Option<i64> {
+    keys.iter().find_map(|key| {
+        let raw = value.get(*key)?;
+        raw.as_i64()
+            .or_else(|| raw.as_str().and_then(|text| text.parse().ok()))
+    })
+}
+
+fn stream_present(value: &Value) -> bool {
+    ["stream_url", "streamUrl"].iter().any(|key| {
+        value
+            .get(*key)
+            .and_then(Value::as_str)
+            .is_some_and(|text| !text.is_empty())
+    })
 }
 
 fn text_key(value: &Value, keys: &[&str]) -> Option<String> {
@@ -921,7 +951,16 @@ mod tests {
         let square = square_summary(
             &serde_json::to_vec(&serde_json::json!({
                 "object": [
-                    {"id": "7", "live_info": {"live_id": "SENTINEL_LIVE"}, "nickname": "SENTINEL_NAME"},
+                    {
+                        "id": "7",
+                        "live_info": {
+                            "live_id": "SENTINEL_LIVE",
+                            "live_status": 2,
+                            "online_cnt": 18,
+                            "stream_url": "https://SENTINEL_URL/a"
+                        },
+                        "nickname": "SENTINEL_NAME"
+                    },
                     {"id": "SENTINEL_OBJECT", "username": "SENTINEL_USER"}
                 ]
             }))
@@ -930,7 +969,13 @@ mod tests {
         assert_eq!((square.object_count, square.live_info_count), (2, 1));
         assert_eq!(square.hits()[0].object_id(), Some(7));
         assert!(square.hits()[1].object_id().is_none());
+        assert_eq!(square.hits()[0].live_status(), Some(2));
+        assert_eq!(square.hits()[0].online_count(), Some(18));
+        assert!(square.hits()[0].has_stream_url());
+        assert_eq!(square.hits()[1].online_count(), None);
+        assert!(!square.hits()[1].has_stream_url());
         assert!(!format!("{square:?}").contains("SENTINEL_"));
         assert!(!format!("{:?}", square.hits()[0]).contains("SENTINEL_LIVE"));
+        assert!(!format!("{:?}", square.hits()[0]).contains("SENTINEL_URL"));
     }
 }

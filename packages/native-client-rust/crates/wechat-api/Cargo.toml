@@ -29,6 +29,7 @@ rand = "0.8"
 libc.workspace = true
 wechat-store = { path = "../wechat-store" }
 wechat-core = { path = "../wechat-core" }
+wechat-protocol = { path = "../wechat-protocol" }
 wechat-calls = { path = "../wechat-calls" }
 wechat-profile = { path = "../wechat-profile" }
 futures-util = "0.3"

@@ -84,6 +84,15 @@ payloads! {
     "ContactCardSendRequest" => wechat_core::ContactCardSendRequest,
     "GroupNoteSendRequest" => wechat_core::GroupNoteSendRequest,
     "PatSendRequest" => wechat_core::PatSendRequest,
+    "MomentQuery" => wechat_core::MomentQuery,
+    "MomentPage" => wechat_core::MomentPage,
+    "Moment" => wechat_core::Moment,
+    "PostMomentRequest" => wechat_core::PostMomentRequest,
+    "MomentCommentRequest" => wechat_core::MomentCommentRequest,
+    "MomentKeyQuery" => crate::moments::MomentKeyQuery,
+    "MomentsProbeReport" => wechat_core::MomentsProbeReport,
+    "MomentsShapeRequest" => wechat_core::MomentsShapeRequest,
+    "MomentsShapeReport" => wechat_core::MomentsShapeReport,
     "MessageForwardRequest" => wechat_core::MessageForwardRequest,
     "MessageDownloadRequest" => wechat_core::MessageDownloadRequest,
     "MessageDownloadPreview" => wechat_core::MessageDownloadPreview,
@@ -346,6 +355,7 @@ fn param_doc(path: &str, name: &str) -> String {
                 "sticker-preparations" => "Preparation job ID.",
                 "uploads" => "Upload source ID.",
                 "downloads" => "Ephemeral download bundle ID.",
+                "moments" => "Moments post ID.",
                 other => panic!("describe the {{id}} parameter after /{other}/"),
             }
         }
@@ -557,6 +567,10 @@ const TAGS: &[(&str, &str)] = &[
         "Saved stickers, official packs and temporary media preparation.",
     ),
     ("messages", "Saved messages, sending and recall."),
+    (
+        "moments",
+        "Moments posts, likes and comments. The native SNS codec is not included.",
+    ),
     ("system", "Daemon health, status and shutdown."),
     ("threads", "Chats, read state and chat settings."),
     (
