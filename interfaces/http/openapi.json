@@ -1098,6 +1098,15 @@
       "ChannelsLiveProbeReport": {
         "description": "Redacted probe result.",
         "properties": {
+          "aliasInfoCount": {
+            "description": "How many `alias_info` entries Init returned. Nicknames are not returned.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "baseRet": {
             "description": "Outer base response code. Null when this call sent no transfer.",
             "format": "int32",
@@ -1112,12 +1121,27 @@
             "minimum": 0,
             "type": "integer"
           },
+          "currentAliasRoleType": {
+            "description": "`current_alias_role_type`. 1 is WeChat and 3 is a Channels account.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "flags": {
             "$ref": "#/components/schemas/ChannelsLiveFlagsReport",
             "description": "Derived flags."
           },
           "hasUserverForH5": {
             "description": "Init named a non-empty `userverForH5`. The value is not returned.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "hasWxUsernameForH5": {
+            "description": "`wx_username_for_h5` was a non-empty string. The text is not returned.",
             "type": [
               "boolean",
               "null"
@@ -1232,6 +1256,13 @@
             "format": "int32",
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "userverForH5Zero": {
+            "description": "True when `userver_for_h5` was the number 0. The number itself is not returned.",
+            "type": [
+              "boolean",
               "null"
             ]
           }

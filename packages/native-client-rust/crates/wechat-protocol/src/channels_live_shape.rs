@@ -9,10 +9,20 @@ use zeroize::Zeroizing;
 
 /// Init reply facts. The username and `userverForH5` stay out of [`Debug`].
 pub struct ChannelsInitFacts {
-    /// The reply named a non-empty `userver_for_h5` or `userverForH5`.
+    /// `userver_for_h5` was present as a number or a non-empty string.
     pub has_userver_for_h5: bool,
+    /// The number was 0. `None` when the field was absent or not numeric.
+    pub userver_for_h5_zero: Option<bool>,
     /// Length of `myacct` or `my_acct`.
     pub myacct_count: u64,
+    /// `wx_username_for_h5` was a non-empty string. The text is not kept.
+    pub has_wx_username_for_h5: bool,
+    /// Length of `alias_info`.
+    pub alias_info_count: u64,
+    /// `current_alias_role_type`, when it was a number.
+    pub current_alias_role_type: Option<i64>,
+    /// The usable token was a JSON number, so join sends it as a number.
+    userver_is_number: bool,
     userver_for_h5: Zeroizing<String>,
     username: Zeroizing<String>,
 }
@@ -21,7 +31,11 @@ impl fmt::Debug for ChannelsInitFacts {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("ChannelsInitFacts")
             .field("has_userver_for_h5", &self.has_userver_for_h5)
+            .field("userver_for_h5_zero", &self.userver_for_h5_zero)
             .field("myacct_count", &self.myacct_count)
+            .field("has_wx_username_for_h5", &self.has_wx_username_for_h5)
+            .field("alias_info_count", &self.alias_info_count)
+            .field("current_alias_role_type", &self.current_alias_role_type)
             .field("userver_for_h5", &"<redacted>")
             .field("username", &"<redacted>")
             .finish()
@@ -37,6 +51,10 @@ impl ChannelsInitFacts {
     pub fn username(&self) -> &str {
         &self.username
     }
+    /// True when the usable token was a JSON number.
+    pub fn userver_is_number(&self) -> bool {
+        self.userver_is_number
+    }
 }
 
 /// Init body when the page URL adds no scene or context. `vsir.js` char 248628
@@ -51,12 +69,17 @@ pub fn init_facts(bytes: &[u8]) -> ChannelsInitFacts {
     let Ok(value) = serde_json::from_slice::<Value>(bytes) else {
         return ChannelsInitFacts {
             has_userver_for_h5: false,
+            userver_for_h5_zero: None,
             myacct_count: 0,
+            has_wx_username_for_h5: false,
+            alias_info_count: 0,
+            current_alias_role_type: None,
+            userver_is_number: false,
             userver_for_h5: Zeroizing::new(String::new()),
             username: Zeroizing::new(String::new()),
         };
     };
-    let userver = text_at(&value, &["/userver_for_h5", "/userverForH5"]).unwrap_or_default();
+    let (userver, userver_zero, has_userver, userver_is_number) = userver_fact(&value);
     let accounts = value
         .get("myacct")
         .or_else(|| value.get("my_acct"))
@@ -67,11 +90,53 @@ pub fn init_facts(bytes: &[u8]) -> ChannelsInitFacts {
         .and_then(|items| items.first())
         .and_then(|item| text_at(item, &["/username"]))
         .unwrap_or_default();
+    let alias_info_count = value
+        .get("alias_info")
+        .or_else(|| value.get("aliasInfo"))
+        .and_then(Value::as_array)
+        .map(Vec::len)
+        .unwrap_or(0) as u64;
     ChannelsInitFacts {
-        has_userver_for_h5: !userver.is_empty(),
+        has_userver_for_h5: has_userver,
+        userver_for_h5_zero: userver_zero,
         myacct_count,
+        has_wx_username_for_h5: text_at(&value, &["/wx_username_for_h5", "/wxUsernameForH5"])
+            .is_some(),
+        alias_info_count,
+        current_alias_role_type: value
+            .get("current_alias_role_type")
+            .or_else(|| value.get("currentAliasRoleType"))
+            .and_then(Value::as_i64),
+        userver_is_number,
         userver_for_h5: Zeroizing::new(userver),
         username: Zeroizing::new(username),
+    }
+}
+
+/// `userver_for_h5` is copied as-is into `finderBasereq` (`vsir.js` char 248739).
+/// A number 0 is present but falsy, so it is not a usable token.
+fn userver_fact(value: &Value) -> (String, Option<bool>, bool, bool) {
+    let Some(raw) = value
+        .get("userver_for_h5")
+        .or_else(|| value.get("userverForH5"))
+    else {
+        return (String::new(), None, false, false);
+    };
+    match raw {
+        Value::Number(number) => {
+            let zero = number.as_i64() == Some(0) || number.as_u64() == Some(0);
+            let text = if zero {
+                String::new()
+            } else {
+                number.to_string()
+            };
+            (text, Some(zero), true, !zero)
+        }
+        Value::String(text) if !text.is_empty() && text != "0" => {
+            (text.clone(), Some(false), true, false)
+        }
+        Value::String(text) if text == "0" => (String::new(), Some(true), true, false),
+        _ => (String::new(), None, false, false),
     }
 }
 
@@ -371,6 +436,22 @@ mod tests {
         assert_eq!(init.userver_for_h5(), "SECRET_H5");
         assert_eq!(init.username(), "SECRET_USER");
         assert!(!format!("{init:?}").contains("SECRET_"));
+        let numbered = init_facts(
+            br#"{"userver_for_h5":42,"wx_username_for_h5":"SECRET_WX","myacct":[],"alias_info":[{"nickname":"SECRET_NICK","role_type":1}],"current_alias_role_type":1}"#,
+        );
+        assert!(numbered.has_userver_for_h5);
+        assert_eq!(numbered.userver_for_h5_zero, Some(false));
+        assert_eq!(numbered.userver_for_h5(), "42");
+        assert!(numbered.userver_is_number());
+        assert!(numbered.has_wx_username_for_h5);
+        assert_eq!(numbered.myacct_count, 0);
+        assert_eq!(numbered.alias_info_count, 1);
+        assert_eq!(numbered.current_alias_role_type, Some(1));
+        assert!(!format!("{numbered:?}").contains("SECRET_"));
+        let zero = init_facts(br#"{"userver_for_h5":0}"#);
+        assert!(zero.has_userver_for_h5);
+        assert_eq!(zero.userver_for_h5_zero, Some(true));
+        assert!(zero.userver_for_h5().is_empty());
         assert_eq!(live_init_json().as_str(), r#"{"finder_basereq":{}}"#);
     }
 

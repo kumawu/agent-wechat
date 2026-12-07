@@ -40,6 +40,7 @@ pub(super) struct Slot {
     home_rejected: BTreeMap<u64, ()>,
     live_cookies: Option<Zeroizing<String>>,
     userver_for_h5: Option<Zeroizing<String>>,
+    userver_is_number: bool,
     viewer_username: Option<Zeroizing<String>>,
     cookies_from_join: bool,
     flags: ChannelsLiveFlags,
@@ -103,6 +104,7 @@ fn expire(slot: &mut Slot, now: Instant) {
     slot.secrets = None;
     slot.live_cookies = None;
     slot.userver_for_h5 = None;
+    slot.userver_is_number = false;
     slot.viewer_username = None;
     slot.cookies_from_join = false;
     slot.flags = ChannelsLiveFlags::default();
@@ -300,13 +302,21 @@ pub(super) fn note_stream(
 pub(super) struct InitIdentity {
     pub userver_for_h5: Zeroizing<String>,
     pub username: Zeroizing<String>,
+    pub userver_is_number: bool,
 }
 
-pub(super) fn store_init(slot: &mut Slot, userver: &str, username: &str, now: Instant) {
+pub(super) fn store_init(
+    slot: &mut Slot,
+    userver: &str,
+    username: &str,
+    userver_is_number: bool,
+    now: Instant,
+) {
     if userver.is_empty() || username.is_empty() {
         return;
     }
     slot.userver_for_h5 = Some(Zeroizing::new(userver.to_owned()));
+    slot.userver_is_number = userver_is_number;
     slot.viewer_username = Some(Zeroizing::new(username.to_owned()));
     note_use(slot, now);
 }
@@ -323,6 +333,7 @@ pub(super) fn read_init(slot: &mut Slot, now: Instant) -> Option<InitIdentity> {
     Some(InitIdentity {
         userver_for_h5: userver,
         username,
+        userver_is_number: slot.userver_is_number,
     })
 }
 

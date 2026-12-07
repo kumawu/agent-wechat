@@ -307,8 +307,10 @@ response CallTicketResponse.expiresInSeconds | integer, required, min 0, format 
 response CallTicketResponse.socket | string, required, values control|media | Which calls WebSocket this ticket authorizes.
 response CallTicketResponse.ticket | string, required | Opaque single-use ticket to pass as `?ticket=` on the matching WebSocket URL. Do not log it.
 response ChannelsLiveProbeReport | object | Redacted probe result.
+response ChannelsLiveProbeReport.aliasInfoCount | integer, nullable, min 0, format uint64 | How many `alias_info` entries Init returned. Nicknames are not returned.
 response ChannelsLiveProbeReport.baseRet | integer, required, nullable, format int32 | Outer base response code. Null when this call sent no transfer.
 response ChannelsLiveProbeReport.cmdid | integer, required, min 0, format uint64 | Command id from the route table.
+response ChannelsLiveProbeReport.currentAliasRoleType | integer, nullable, format int64 | `current_alias_role_type`. 1 is WeChat and 3 is a Channels account.
 response ChannelsLiveProbeReport.flags | object, required | Derived flags.
 response ChannelsLiveProbeReport.flags.hasLiveCookies | boolean, required | Live cookies were present.
 response ChannelsLiveProbeReport.flags.hasLiveInfo | boolean, required | A live info object or a live id was present.
@@ -316,6 +318,7 @@ response ChannelsLiveProbeReport.flags.hasStreamUrl | boolean, required | A stre
 response ChannelsLiveProbeReport.flags.liveStatusPresent | boolean, required | A live status field was present.
 response ChannelsLiveProbeReport.flags.streamHttps | boolean, required | That address uses https.
 response ChannelsLiveProbeReport.hasUserverForH5 | boolean, nullable | Init named a non-empty `userverForH5`. The value is not returned.
+response ChannelsLiveProbeReport.hasWxUsernameForH5 | boolean, nullable | `wx_username_for_h5` was a non-empty string. The text is not returned.
 response ChannelsLiveProbeReport.jsonRet | integer, required, nullable, format int64 | Business Ret from the JSON body, when it is an integer.
 response ChannelsLiveProbeReport.keys | array of object, required | Paths and types from the JSON body.
 response ChannelsLiveProbeReport.keys[] | object | One JSON path and its type. Values are not included.
@@ -334,6 +337,7 @@ response ChannelsLiveProbeReport.scope | string, required | H5 scope for this ro
 response ChannelsLiveProbeReport.streamQualities | integer, required, nullable, min 0, format uint32 | Length of `channel_params.cdn_trans_info` inside decoded `sdk_params`. Null when that list was not in the reply.
 response ChannelsLiveProbeReport.streamScheme | string, required, nullable | `https`, `http`, or `other`. The address itself is not returned. Null when this reply had no stream address.
 response ChannelsLiveProbeReport.transferStatus | integer, required, nullable, format int32 | Inner transfer status. Null when this call sent no transfer.
+response ChannelsLiveProbeReport.userverForH5Zero | boolean, nullable | True when `userver_for_h5` was the number 0. The number itself is not returned.
 response CustomSticker | object | One saved custom sticker read from the official profile.
 response CustomSticker.caption | string, required, nullable | Optional official caption, not an editable local label.
 response CustomSticker.id | string, required | Official content identity.

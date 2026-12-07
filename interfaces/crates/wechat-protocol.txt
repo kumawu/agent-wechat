@@ -167,8 +167,12 @@ field wechat_protocol::AuthSnapshot::response | alloc::vec::Vec<u8> | MISSING DO
 field wechat_protocol::AuthSnapshot::update_mask | u32 | MISSING DOC
 field wechat_protocol::AvatarBytes::bytes | alloc::vec::Vec<u8> | MISSING DOC
 field wechat_protocol::AvatarBytes::username | alloc::string::String | MISSING DOC
-field wechat_protocol::ChannelsInitFacts::has_userver_for_h5 | bool | The reply named a non-empty `userver_for_h5` or `userverForH5`.
+field wechat_protocol::ChannelsInitFacts::alias_info_count | u64 | Length of `alias_info`.
+field wechat_protocol::ChannelsInitFacts::current_alias_role_type | core::option::Option<i64> | `current_alias_role_type`, when it was a number.
+field wechat_protocol::ChannelsInitFacts::has_userver_for_h5 | bool | `userver_for_h5` was present as a number or a non-empty string.
+field wechat_protocol::ChannelsInitFacts::has_wx_username_for_h5 | bool | `wx_username_for_h5` was a non-empty string. The text is not kept.
 field wechat_protocol::ChannelsInitFacts::myacct_count | u64 | Length of `myacct` or `my_acct`.
+field wechat_protocol::ChannelsInitFacts::userver_for_h5_zero | core::option::Option<bool> | The number was 0. `None` when the field was absent or not numeric.
 field wechat_protocol::ChannelsLiveCall::Page::0 | wechat_protocol::client::channels_live::ChannelsPageTarget | -
 field wechat_protocol::ChannelsLiveCall::Transfer::json | zeroize::Zeroizing<alloc::string::String> | Finder JSON. May contain ids or cookies.
 field wechat_protocol::ChannelsLiveCall::Transfer::page | wechat_protocol::client::channels::ChannelsPage | Cached page.
@@ -1186,6 +1190,7 @@ fn wechat_protocol::AsyncPushConnection::send_sticker_chunk_raw | async fn(&mut 
 fn wechat_protocol::AsyncPushConnection::sync | async fn(&mut self, cursor: &[u8], scene: u32) -> anyhow::Result<wechat_protocol::wire::SyncBatch> | Fetch one NewSync page over this long-link connection (CGI 138 / command 121).
 fn wechat_protocol::ChannelsInitFacts::username | fn(&self) -> &str | `myacct[0].username`, or empty.
 fn wechat_protocol::ChannelsInitFacts::userver_for_h5 | fn(&self) -> &str | Cached `userverForH5`, or empty.
+fn wechat_protocol::ChannelsInitFacts::userver_is_number | fn(&self) -> bool | True when the usable token was a JSON number.
 fn wechat_protocol::ChannelsLiveMaterial::flags | fn(&self) -> wechat_protocol::client::channels_live::ChannelsLiveFlags | Flags only.
 fn wechat_protocol::ChannelsLiveMaterial::from_json | fn(bytes: &[u8]) -> Self | Read flags and secret strings. Values stay in this value.
 fn wechat_protocol::ChannelsLiveMaterial::live_cookies | fn(&self) -> &str | Live cookies, or empty.
@@ -1606,7 +1611,7 @@ fn wechat_protocol::h5_auth_scope_names | fn(bytes: &[u8]) -> anyhow::Result<all
 fn wechat_protocol::init_facts | fn(bytes: &[u8]) -> wechat_protocol::client::channels_live::shape::ChannelsInitFacts | Read Init flags. Usernames are not copied into the public fields.
 fn wechat_protocol::is_retryable_login_poll_error | fn(error: &anyhow::Error) -> bool | Polling an issued login challenge is repeatable. This does not authorize retrying QR creation, credential exchange, sends or rejected authentication.
 fn wechat_protocol::is_session_rejected | fn(error: &anyhow::Error) -> bool | True when the error shows that the service no longer accepts the account's session: a [`ServiceRejected`] for which [`ServiceRejected::is_session_rejected`] holds, or an [`OpenImServiceError`](crate::OpenImServiceError) with the same code.
-fn wechat_protocol::join_live_json | fn(live_id: &str, object_id: u64, object_nonce_id: &str, finder_username: &str, userver_for_h5: &str) -> zeroize::Zeroizing<alloc::string::String> | Join request. The published client sends `liveId`, `objectId`, `finderUsername`, `scene` (2 for a viewer), and `objectNonceId`. It does not send `live_cookies` or `offline` on join. `finderUsername` there is `myacct[0].username` from Init; this probe still has only the anchor username from the card or square.
+fn wechat_protocol::join_live_json | fn(live_id: &str, object_id: u64, object_nonce_id: &str, finder_username: &str, userver_for_h5: &str, userver_is_number: bool) -> zeroize::Zeroizing<alloc::string::String> | Join request. The published client sends `liveId`, `objectId`, `finderUsername`, `scene` (2 for a viewer), and `objectNonceId`. It does not send `live_cookies` or `offline` on join. `finderUsername` is `myacct[0].username` from Init. A number `userverForH5` is sent as a number. `vsir.js` char 272768 uses an empty string when `myacct` has no username; this probe does not substitute another identity.
 fn wechat_protocol::json_business_ret | fn(bytes: &[u8]) -> core::option::Option<i64> | Business `Ret` from a transfer JSON body, when that field is an integer.
 fn wechat_protocol::json_key_schema | fn(bytes: &[u8]) -> alloc::vec::Vec<wechat_protocol::client::channels_live::shape::ChannelsLiveSchemaKey> | Paths and JSON types. Arrays contribute their first element only. Depth stops at 8 and the list stops at 300. A base64 string is typed `base64` with its text length. Values are not copied.
 fn wechat_protocol::live_comment_json | fn(text: &str) -> anyhow::Result<zeroize::Zeroizing<alloc::string::String>, (&'static [&'static str], &'static [&'static str])> | Refuses. `text` is not copied into the error. Known keys are [`LIVE_COMMENT_KNOWN_KEYS`]; the rest of `msg` is [`LIVE_COMMENT_MISSING_KEYS`].

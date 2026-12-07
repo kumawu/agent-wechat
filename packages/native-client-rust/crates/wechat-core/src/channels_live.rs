@@ -133,9 +133,21 @@ pub struct ChannelsLiveProbeReport {
     /// Init named a non-empty `userverForH5`. The value is not returned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub has_userver_for_h5: Option<bool>,
+    /// True when `userver_for_h5` was the number 0. The number itself is not returned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub userver_for_h5_zero: Option<bool>,
     /// How many `myacct` entries Init returned. Usernames are not returned.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub myacct_count: Option<u64>,
+    /// `wx_username_for_h5` was a non-empty string. The text is not returned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub has_wx_username_for_h5: Option<bool>,
+    /// How many `alias_info` entries Init returned. Nicknames are not returned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alias_info_count: Option<u64>,
+    /// `current_alias_role_type`. 1 is WeChat and 3 is a Channels account.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current_alias_role_type: Option<i64>,
 }
 
 /// A live comment was not sent. Names only: evidenced keys, then the ones still missing.
@@ -536,7 +548,13 @@ impl Core {
             }
             if kind == Kind::LiveInit {
                 let facts = wechat_protocol::init_facts(json);
-                memory::store_init(slot, facts.userver_for_h5(), facts.username(), now);
+                memory::store_init(
+                    slot,
+                    facts.userver_for_h5(),
+                    facts.username(),
+                    facts.userver_is_number(),
+                    now,
+                );
             }
             memory::note_stream(
                 slot,
@@ -573,7 +591,11 @@ impl Core {
         if kind == Kind::LiveInit {
             let facts = wechat_protocol::init_facts(json);
             report.has_userver_for_h5 = Some(facts.has_userver_for_h5);
+            report.userver_for_h5_zero = facts.userver_for_h5_zero;
             report.myacct_count = Some(facts.myacct_count);
+            report.has_wx_username_for_h5 = Some(facts.has_wx_username_for_h5);
+            report.alias_info_count = Some(facts.alias_info_count);
+            report.current_alias_role_type = facts.current_alias_role_type;
         }
         Ok(report)
     }

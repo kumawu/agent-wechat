@@ -412,6 +412,7 @@ fn join_uses_the_cached_viewer_instead_of_the_anchor() {
     let identity = memory::InitIdentity {
         userver_for_h5: Zeroizing::new("h5-token".into()),
         username: Zeroizing::new("viewer".into()),
+        userver_is_number: false,
     };
     let plan = core
         .plan_from_square("one", Kind::LiveJoin, 0, None, Some(&identity))

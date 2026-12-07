@@ -109,6 +109,7 @@ fn session_plan(
             &nonce,
             &identity.username,
             &identity.userver_for_h5,
+            identity.userver_is_number,
         )
     } else {
         live_msg_json(live_id, post.object_id, &nonce, finder_username, cookies)

@@ -68,7 +68,11 @@ pub(super) fn empty_report(
         stream_scheme: None,
         stream_qualities: None,
         has_userver_for_h5: None,
+        userver_for_h5_zero: None,
         myacct_count: None,
+        has_wx_username_for_h5: None,
+        alias_info_count: None,
+        current_alias_role_type: None,
     }
 }
 

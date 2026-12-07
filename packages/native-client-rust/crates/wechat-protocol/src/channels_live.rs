@@ -557,18 +557,26 @@ pub fn live_info_json(live_id: &str) -> Zeroizing<String> {
 /// Join request. The published client sends `liveId`, `objectId`,
 /// `finderUsername`, `scene` (2 for a viewer), and `objectNonceId`.
 /// It does not send `live_cookies` or `offline` on join.
-/// `finderUsername` there is `myacct[0].username` from Init; this probe still
-/// has only the anchor username from the card or square.
+/// `finderUsername` is `myacct[0].username` from Init. A number `userverForH5`
+/// is sent as a number. `vsir.js` char 272768 uses an empty string when
+/// `myacct` has no username; this probe does not substitute another identity.
 pub fn join_live_json(
     live_id: &str,
     object_id: u64,
     object_nonce_id: &str,
     finder_username: &str,
     userver_for_h5: &str,
+    userver_is_number: bool,
 ) -> Zeroizing<String> {
+    let userver = if userver_is_number {
+        serde_json::from_str::<serde_json::Value>(userver_for_h5)
+            .unwrap_or(serde_json::Value::String(userver_for_h5.to_owned()))
+    } else {
+        serde_json::Value::String(userver_for_h5.to_owned())
+    };
     Zeroizing::new(
         serde_json::json!({
-            "finder_basereq": {"userver_for_h5": userver_for_h5},
+            "finder_basereq": {"userver_for_h5": userver},
             "finder_username": finder_username,
             "live_id": live_id,
             "object_id": object_id.to_string(),
@@ -802,7 +810,7 @@ mod tests {
 
     #[test]
     fn join_and_live_msg_use_only_the_named_keys() {
-        let join = join_live_json("L", 9, "8", "U", "H5");
+        let join = join_live_json("L", 9, "8", "U", "H5", false);
         let join_value: Value = serde_json::from_str(&join).unwrap();
         assert!(join_value.get("live_cookies").is_none());
         assert!(join_value.get("offline").is_none());
