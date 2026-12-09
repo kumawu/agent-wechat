@@ -1,5 +1,6 @@
 //! Liking and commenting on a Moments post (CGI 213 `mmsnscomment`), and
-//! unliking or deleting a comment (CGI 218 `mmsnsobjectop`).
+//! unliking, deleting a comment or deleting this account's own post (CGI 218
+//! `mmsnsobjectop`).
 //!
 //! The fields each request sets, and their values, follow the official Linux
 //! 4.1.13.26 client. Each request is sent once: the official client resends a
@@ -217,14 +218,30 @@ pub enum ObjectOp {
 /// `SnsObjectOp` with the post's ID, the operation type and, to delete a
 /// comment, its `Ext`. `ExtSpamInfo` is not set.
 pub fn object_op_request(state: &AccountState, id: u64, op: ObjectOp) -> Result<Vec<u8>> {
-    ensure!(id != 0, "Missing Moments object ID");
-    let mut fields = vec![p::uint(1, id)];
     match op {
-        ObjectOp::Unlike => fields.push(p::uint(2, 5)),
+        ObjectOp::Unlike => op_request(state, id, 5, None),
         ObjectOp::DeleteComment { comment_id } => {
-            fields.push(p::uint(2, 4));
-            fields.push(p::bytes(3, &p::buffer(&p::int32(1, comment_id))));
+            op_request(state, id, 4, Some(&p::buffer(&p::int32(1, comment_id))))
         }
+    }
+}
+
+/// Build the request deleting this account's own post: CGI 218
+/// (`mmsnsobjectop`) with `OpType` 1 and no `Ext`, encoded as
+/// [`object_op_request`] encodes the other operations. The official client
+/// sends it once, with no automatic retry; deleting a post that is already
+/// gone is harmless. Its reply is read with [`decode_object_op`].
+pub fn delete_post_request(state: &AccountState, id: u64) -> Result<Vec<u8>> {
+    op_request(state, id, 1, None)
+}
+
+/// One `SnsObjectOp` with the post's ID, `OpType` and optional `Ext`, in a
+/// request with `OpCount` 1.
+fn op_request(state: &AccountState, id: u64, op_type: u64, ext: Option<&[u8]>) -> Result<Vec<u8>> {
+    ensure!(id != 0, "Missing Moments object ID");
+    let mut fields = vec![p::uint(1, id), p::uint(2, op_type)];
+    if let Some(ext) = ext {
+        fields.push(p::bytes(3, ext));
     }
     p::message(&[
         p::bytes(1, &crate::wire::base_request(&state.device, state.uin, 0)?),

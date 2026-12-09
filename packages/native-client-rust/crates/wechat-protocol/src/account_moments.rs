@@ -1,7 +1,8 @@
 //! Account-owned Moments requests. The reads (CGI 211, 212, 210) and the sync
 //! (CGI 214) can be requested again after a lost reply; a like or comment
-//! (CGI 213) and an unlike or comment deletion (CGI 218) are sent once, and a
-//! lost reply leaves their outcome unknown.
+//! (CGI 213), a post (CGI 209), an unlike or comment deletion and deleting
+//! this account's own post (both CGI 218) are sent once, and a lost reply
+//! leaves their outcome unknown.
 use super::*;
 use crate::moments;
 
@@ -77,6 +78,42 @@ impl NativeClient {
         .await
     }
 
+    /// Post to Moments, once. Returns the post as the server stored it, with
+    /// its ID. A lost or unreadable reply leaves the outcome unknown: the
+    /// post may have been created, so it is not sent again.
+    pub async fn moments_post(&self, request: &moments::PostRequest) -> Result<moments::SnsObject> {
+        let request = request.clone();
+        self.account_single_rpc(
+            move |state| {
+                // A request that can't be built was never sent.
+                let body = moments::post_request(state, &request)
+                    .map_err(|error| error.context(crate::NativeRequestNotSubmitted))?;
+                Ok((moments::POST_CGI, Cow::Borrowed(moments::POST_PATH), body))
+            },
+            |_, raw| moments::decode_post(&raw),
+        )
+        .await
+    }
+
+    /// Read the Moments upload routes of a `getcdndns` reply (CGI 379), see
+    /// [`moments::decode_sns_cdn_routes`].
+    pub async fn moments_cdn_routes(&self) -> Result<moments::SnsCdnRoutes> {
+        self.account_single_rpc(
+            |state| {
+                Ok((
+                    379,
+                    Cow::Borrowed("/cgi-bin/micromsg-bin/getcdndns"),
+                    crate::protobuf::bytes(
+                        1,
+                        &crate::wire::base_request(&state.device, state.uin, 0)?,
+                    ),
+                ))
+            },
+            |state, reply| moments::decode_sns_cdn_routes(&reply, state),
+        )
+        .await
+    }
+
     /// Like or comment on a Moments post, once. Returns the post as the server
     /// now has it, or `None` when the reply carries none.
     pub async fn moments_comment(
@@ -107,6 +144,25 @@ impl NativeClient {
                     moments::OBJECT_OP_CGI,
                     Cow::Borrowed(moments::OBJECT_OP_PATH),
                     moments::object_op_request(state, id, op)?,
+                ))
+            },
+            |_, raw| moments::decode_object_op(&raw),
+        )
+        .await
+    }
+
+    /// Delete this account's own Moments post (CGI 218, `OpType` 1), once. A
+    /// lost reply leaves the outcome unknown; deleting again is harmless.
+    pub async fn moments_delete_post(&self, id: u64) -> Result<()> {
+        self.account_single_rpc(
+            move |state| {
+                // A request that can't be built was never sent.
+                let body = moments::delete_post_request(state, id)
+                    .map_err(|error| error.context(crate::NativeRequestNotSubmitted))?;
+                Ok((
+                    moments::OBJECT_OP_CGI,
+                    Cow::Borrowed(moments::OBJECT_OP_PATH),
+                    body,
                 ))
             },
             |_, raw| moments::decode_object_op(&raw),

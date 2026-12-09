@@ -1,16 +1,18 @@
 //! Moments requests as one upstream operation,
 //! [`Upstream::moments`](crate::upstream::Upstream::moments): the reads, the
-//! Moments sync, and liking, commenting, unliking and deleting a comment.
-//! The native upstream sends them through the account's own client, as the
-//! other account requests are sent; a test upstream can answer them itself.
+//! Moments sync, liking, commenting, unliking and deleting a comment, and
+//! posting and deleting this account's own post. The native upstream sends
+//! them through the account's own client, as the other account requests are
+//! sent; a test upstream can answer them itself.
 use anyhow::{bail, Result};
 use wechat_protocol::moments::{
-    CommentRequest, ObjectOp, SnsObject, SyncReply, TimelinePage, TimelineRequest, UserPage,
-    UserPageRequest,
+    CommentRequest, ObjectOp, PostRequest, SnsObject, SyncReply, TimelinePage, TimelineRequest,
+    UserPage, UserPageRequest,
 };
 use wechat_protocol::{AccountState, AsyncAccountRequest};
 
-/// One Moments request.
+/// One Moments request. The reads and the sync can be sent again; the others
+/// are sent once.
 #[derive(Clone)]
 pub enum MomentsRequest {
     /// A feed page (CGI 211).
@@ -25,6 +27,12 @@ pub enum MomentsRequest {
     Comment(CommentRequest),
     /// An unlike or comment deletion on the post with this ID, sent once (CGI 218).
     ObjectOp(u64, ObjectOp),
+    /// Publish a post, once (CGI 209). Boxed: it carries the post.
+    Post(Box<PostRequest>),
+    /// Delete this account's own post with this ID, once (CGI 218).
+    DeletePost(u64),
+    /// The Moments upload routes of `getcdndns` (CGI 379), a read.
+    CdnRoutes,
 }
 
 /// The reply to a [`MomentsRequest`], of the same kind.
@@ -40,8 +48,13 @@ pub enum MomentsReply {
     Sync(SyncReply),
     /// The post as the server now has it, or `None` when the reply has none.
     Comment(Option<Box<SnsObject>>),
-    /// The operation was accepted.
+    /// The post operation (an unlike, a comment deletion or a post deletion)
+    /// was accepted.
     ObjectOp,
+    /// The published post as the server stored it.
+    Posted(Box<SnsObject>),
+    /// The Moments upload routes.
+    CdnRoutes(Box<wechat_protocol::moments::SnsCdnRoutes>),
 }
 
 const MISMATCHED: &str = "Moments upstream answered a different request";
@@ -62,6 +75,14 @@ impl MomentsRequest {
             Self::ObjectOp(id, op) => {
                 request.moments_object_op(*id, *op).await?;
                 MomentsReply::ObjectOp
+            }
+            Self::Post(post) => MomentsReply::Posted(Box::new(request.moments_post(post).await?)),
+            Self::DeletePost(id) => {
+                request.moments_delete_post(*id).await?;
+                MomentsReply::ObjectOp
+            }
+            Self::CdnRoutes => {
+                MomentsReply::CdnRoutes(Box::new(request.moments_cdn_routes().await?))
             }
         })
     }
@@ -101,6 +122,18 @@ impl MomentsReply {
     pub(crate) fn object_op(self) -> Result<()> {
         match self {
             Self::ObjectOp => Ok(()),
+            _ => bail!(MISMATCHED),
+        }
+    }
+    pub(crate) fn posted(self) -> Result<SnsObject> {
+        match self {
+            Self::Posted(object) => Ok(*object),
+            _ => bail!(MISMATCHED),
+        }
+    }
+    pub(crate) fn cdn_routes(self) -> Result<wechat_protocol::moments::SnsCdnRoutes> {
+        match self {
+            Self::CdnRoutes(routes) => Ok(*routes),
             _ => bail!(MISMATCHED),
         }
     }
