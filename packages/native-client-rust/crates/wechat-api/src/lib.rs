@@ -4,6 +4,7 @@ mod article;
 mod calls;
 #[cfg(test)]
 mod calls_interface_tests;
+mod channels_live_probe;
 mod contact_labels;
 mod contact_requests;
 mod contacts;
@@ -110,6 +111,7 @@ struct App {
     core: Arc<Core>,
     token_hash: [u8; 32],
     call_tickets: calls::CallSocketTickets,
+    channels_live_probe: bool,
 }
 #[derive(Clone)]
 struct Claims {
@@ -905,10 +907,20 @@ fn call_routes() -> Router<App> {
     calls::routes()
 }
 pub fn router(core: Arc<Core>, token: &str) -> Router {
+    router_with_channels_probe(core, token, false)
+}
+
+/// Same router as [`router`], with the Channels live probe enabled when `channels_live_probe` is set.
+pub fn router_with_channels_probe(
+    core: Arc<Core>,
+    token: &str,
+    channels_live_probe: bool,
+) -> Router {
     let app = App {
         core,
         token_hash: Sha256::digest(token.as_bytes()).into(),
         call_tickets: calls::CallSocketTickets::default(),
+        channels_live_probe,
     };
     let routes = Router::new()
         .api_route("/health", get(|| async { Json(json!({"status":"ok"})) }))
@@ -962,6 +974,7 @@ pub fn router(core: Arc<Core>, token: &str) -> Router {
         .merge(media::routes())
         .merge(stickers::routes())
         .merge(favorites::routes())
+        .merge(channels_live_probe::routes())
         .merge(actions::routes())
         .merge(transfers::routes())
         .merge(forwards::routes())
