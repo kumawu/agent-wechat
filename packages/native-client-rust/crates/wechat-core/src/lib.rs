@@ -1,10 +1,5 @@
 //! Account coordination, durable intents and profile application barriers.
 mod account_lock;
-mod channels_live;
-pub use channels_live::{
-    ChannelsLiveCallFailed, ChannelsLiveFlagsReport, ChannelsLiveKey, ChannelsLiveKeysMissing,
-    ChannelsLiveNotReady, ChannelsLiveProbeReport, ChannelsLiveProbeRequest,
-};
 mod account_network;
 pub mod app_subtypes;
 mod article_markdown;

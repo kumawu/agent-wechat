@@ -1853,13 +1853,8 @@ impl NativeClient {
             move |state| {
                 let json =
                     Zeroizing::new(super::super::channels::detail_json_at(&post_req, millis)?);
-                let mut body = super::super::channels::transfer_request(
-                    state,
-                    &ticket,
-                    &page,
-                    super::super::channels_live::FINDER_GET_COMMENT_DETAIL,
-                    &json,
-                )?;
+                let mut body =
+                    super::super::channels::transfer_request(state, &ticket, &page, &json)?;
                 Ok((
                     super::super::channels::TRANSFER_CGI,
                     Cow::Borrowed(super::super::channels::TRANSFER_PATH),

@@ -419,9 +419,6 @@ impl AsyncAccountRequest {
         /// Request a Channels post's detail and its single video's fresh playback material.
         channels_media(post: &crate::ChannelsPost, ticket: &crate::ChannelsTicket, page: &crate::ChannelsPage) -> crate::ChannelsMedia);
     scoped!(
-        /// Send one Channels live probe request.
-        channels_live_call(call: crate::ChannelsLiveCall) -> crate::ChannelsLiveReply);
-    scoped!(
         /// Read one group inventory page.
         group_inventory(cursor: &[u8]) -> crate::GroupMetadataPage);
     scoped!(

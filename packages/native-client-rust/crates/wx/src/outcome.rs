@@ -14,7 +14,6 @@ struct Error {
     message: String,
     retryable: Option<bool>,
     next: Vec<String>,
-    fields: serde_json::Map<String, Value>,
 }
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -32,8 +31,6 @@ pub struct ClassifiedError {
     pub message: String,
     pub retryable: bool,
     pub next: Vec<String>,
-    /// Extra daemon error fields, such as `fetched` and `next`. No nested objects.
-    pub fields: serde_json::Map<String, Value>,
 }
 
 pub fn failure(exit: i32, code: &str, message: &str) -> anyhow::Error {
@@ -43,7 +40,6 @@ pub fn failure(exit: i32, code: &str, message: &str) -> anyhow::Error {
         message: message.into(),
         retryable: None,
         next: Vec::new(),
-        fields: serde_json::Map::new(),
     }
     .into()
 }
@@ -61,62 +57,8 @@ pub fn failure_with_next(
         message: message.into(),
         retryable: Some(retryable),
         next,
-        fields: serde_json::Map::new(),
     }
     .into()
-}
-
-/// A non-success daemon response. Extra plain fields on `error` are kept.
-pub fn daemon_http_error(status: reqwest::StatusCode, body: &Value) -> anyhow::Error {
-    let error_code = body["error"]["code"].as_str().unwrap_or("request_failed");
-    let exit = if status.as_u16() == 401 || status.as_u16() == 403 {
-        4
-    } else if matches!(
-        error_code,
-        "auth_required"
-            | "needs_login"
-            | "not_authenticated"
-            | "saved_device_unavailable"
-            | "upstream_unavailable"
-    ) {
-        5
-    } else if status.is_client_error() {
-        9
-    } else {
-        3
-    };
-    Error {
-        exit,
-        code: error_code.into(),
-        message: format!("daemon request failed ({status}): {error_code}"),
-        retryable: None,
-        next: Vec::new(),
-        fields: plain_error_fields(body),
-    }
-    .into()
-}
-
-fn plain_error_fields(body: &Value) -> serde_json::Map<String, Value> {
-    let Some(object) = body.get("error").and_then(Value::as_object) else {
-        return serde_json::Map::new();
-    };
-    object
-        .iter()
-        .filter(|(key, value)| **key != "code" && plain_field(value))
-        .map(|(key, value)| (key.clone(), value.clone()))
-        .collect()
-}
-
-fn plain_field(value: &Value) -> bool {
-    match value {
-        Value::Null | Value::Bool(_) | Value::Number(_) => true,
-        Value::String(text) => text.len() <= 64 && text.is_ascii(),
-        Value::Array(items) => items.iter().all(|item| {
-            matches!(item, Value::String(_) | Value::Number(_) | Value::Bool(_))
-                && item.as_str().is_none_or(|text| text.len() <= 64)
-        }),
-        Value::Object(_) => false,
-    }
 }
 
 pub fn classify(error: &anyhow::Error) -> (i32, String) {
@@ -144,7 +86,6 @@ pub fn describe(error: &anyhow::Error) -> ClassifiedError {
             message,
             retryable: structured.retryable.unwrap_or(structured.exit == 3),
             next: structured.next.clone(),
-            fields: structured.fields.clone(),
         };
     }
     if error.downcast_ref::<reqwest::Error>().is_some() {
@@ -154,7 +95,6 @@ pub fn describe(error: &anyhow::Error) -> ClassifiedError {
             message: format!("{error:#}"),
             retryable: true,
             next: Vec::new(),
-            fields: serde_json::Map::new(),
         };
     }
     let message = error.to_string();
@@ -196,7 +136,6 @@ pub fn describe(error: &anyhow::Error) -> ClassifiedError {
         message: full,
         retryable: exit == 3,
         next: Vec::new(),
-        fields: serde_json::Map::new(),
     }
 }
 
@@ -249,11 +188,6 @@ pub fn json_error(described: &ClassifiedError) -> Value {
     });
     if !described.next.is_empty() {
         error["next"] = json!(described.next);
-    }
-    if let Some(object) = error.as_object_mut() {
-        for (key, value) in &described.fields {
-            object.entry(key.clone()).or_insert_with(|| value.clone());
-        }
     }
     if described.exit == 1 && described.code == "operation_failed" {
         error["report"] = json!("wx feedback --json");
@@ -367,18 +301,5 @@ mod tests {
             assert_eq!(payload["error"]["retryable"], classified_exit == 3);
             assert!(human_error_hint(&classified).is_none());
         }
-    }
-
-    #[test]
-    fn daemon_not_ready_keeps_fetched_and_next() {
-        let error = daemon_http_error(
-            reqwest::StatusCode::CONFLICT,
-            &json!({"error":{"code":"channels_live_not_ready","fetched":"ticket","next":"page"}}),
-        );
-        let body = json_error(&describe(&error));
-        assert_eq!(body["error"]["code"], "channels_live_not_ready");
-        assert_eq!(body["error"]["fetched"], "ticket");
-        assert_eq!(body["error"]["next"], "page");
-        assert_eq!(body["error"]["retryable"], false);
     }
 }

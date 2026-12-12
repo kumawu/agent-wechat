@@ -9,7 +9,6 @@ pub(crate) fn parent_watch(command: &Command) -> Result<Option<parent_watch::Par
     Ok(match command {
         Command::Serve {
             exit_with_parent: true,
-            ..
         }
         | Command::Calls {
             command:
@@ -168,19 +167,7 @@ pub(crate) async fn host_command(
     }
     let config = crate::config::resolve(&overrides, env, cwd)?;
     match cli.command {
-        Command::Serve {
-            channels_live_probe,
-            ..
-        } => {
-            serve(
-                config,
-                cli.token_stdin,
-                cli.json,
-                parent,
-                channels_live_probe,
-            )
-            .await
-        }
+        Command::Serve { .. } => serve(config, cli.token_stdin, cli.json, parent).await,
         Command::Daemon { command } => daemon::run(config, &overrides, env, command, output).await,
         Command::Store { command } => {
             offline(config, cli.account.unwrap_or_default(), command, output)

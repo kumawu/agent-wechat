@@ -788,21 +788,6 @@ pub trait Upstream: Send + Sync {
             }
         )
     }
-    /// One Channels live probe request. The default sends nothing.
-    fn channels_live_call(
-        &self,
-        _state: &mut AccountState,
-        _call: wechat_protocol::ChannelsLiveCall,
-    ) -> Result<wechat_protocol::ChannelsLiveReply> {
-        bail!(
-            "{}",
-            if self.kind() == UpstreamKind::Simulator {
-                "unsupported_simulator_operation"
-            } else {
-                "account_runtime_required"
-            }
-        )
-    }
     /// Resolve a Channels post's playback material, reusing and updating an
     /// ephemeral in-memory [`wechat_protocol::ChannelsTicket`] when valid.
     /// Returns `(media, ticket_refreshed)` where `ticket_refreshed` is `true`

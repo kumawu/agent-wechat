@@ -1427,18 +1427,4 @@ pub(crate) const ROUTES: &[Route] = &[
         sdk: &[],
         summary: "Open the call media WebSocket that carries binary audio and video for a call you own. See calls-websocket.txt.",
     },
-    Route {
-        method: "POST",
-        path: "/v1/accounts/{a}/dev/channels-live-probe",
-        id: "channelsLiveProbe",
-        tag: "dev",
-        scope: Scope::One("admin"),
-        idempotency: Idempotency::No,
-        request: Body::Type("ChannelsLiveProbeRequest"),
-        query: Body::None,
-        response: Body::Type("ChannelsLiveProbeReport"),
-        status: 200,
-        sdk: &[],
-        summary: "Channels live probe. Names and status codes only. Off unless enabled.",
-    },
 ];

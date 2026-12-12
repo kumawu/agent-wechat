@@ -17,8 +17,6 @@ pub use group_inventory::*;
 mod account;
 #[path = "channels.rs"]
 mod channels;
-#[path = "channels_live.rs"]
-mod channels_live;
 #[path = "logout.rs"]
 mod logout;
 #[path = "revoke.rs"]
@@ -42,11 +40,7 @@ pub use account::{
     PendingLogout, TextSendOptions,
 };
 use anyhow::{bail, ensure, Result};
-pub use channels::{
-    h5_auth_scope_names, post_fields_json, ChannelsMedia, ChannelsPage, ChannelsPost,
-    ChannelsTicket,
-};
-pub use channels_live::*;
+pub use channels::{ChannelsMedia, ChannelsPage, ChannelsPost, ChannelsTicket};
 pub use logout::LogoutReply;
 pub use revoke::{MessageRecall, MessageRecallReply};
 use serde::{Deserialize, Serialize};

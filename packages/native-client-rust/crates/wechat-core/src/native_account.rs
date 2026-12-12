@@ -808,15 +808,6 @@ impl crate::upstream::Upstream for BoundUpstream {
             }
         })
     }
-    fn channels_live_call(
-        &self,
-        state: &mut AccountState,
-        call: wechat_protocol::ChannelsLiveCall,
-    ) -> Result<wechat_protocol::ChannelsLiveReply> {
-        mirror(&self.client, state, async |request| {
-            request.channels_live_call(call).await
-        })
-    }
     fn push_connection(
         &self,
         _state: &AccountState,

@@ -59,7 +59,6 @@ pub struct Options {
     storage_key_file: Option<PathBuf>,
     profile_format_key: Option<Zeroizing<[u8; 16]>>,
     network: Option<NetworkListener>,
-    channels_live_probe: bool,
 }
 
 #[derive(Clone)]
@@ -80,7 +79,6 @@ impl Options {
             storage_key_file: None,
             profile_format_key: None,
             network: None,
-            channels_live_probe: false,
         }
     }
 
@@ -110,12 +108,6 @@ impl Options {
     /// Without it, those accounts wait with the reason `profile_format_key_required`.
     pub fn profile_format_key(mut self, key: [u8; 16]) -> Self {
         self.profile_format_key = Some(Zeroizing::new(key));
-        self
-    }
-
-    /// Allow the Channels live probe routes. Off by default, matching `wx serve`.
-    pub fn channels_live_probe(mut self, enabled: bool) -> Self {
-        self.channels_live_probe = enabled;
         self
     }
 
@@ -340,7 +332,7 @@ async fn open(options: &Options, token: &str) -> Result<Opened> {
             return Err(error);
         }
     };
-    let router = wechat_api::router_with_channels_probe(core.clone(), token, options.channels_live_probe);
+    let router = wechat_api::router(core.clone(), token);
     Ok(Opened {
         store,
         core,

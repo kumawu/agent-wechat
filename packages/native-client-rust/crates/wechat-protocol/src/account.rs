@@ -939,8 +939,6 @@ pub use push::AsyncPushConnection;
 
 #[path = "account_groups.rs"]
 mod groups;
-#[path = "account_channels_live.rs"]
-mod channels_live_rpc;
 #[path = "account_operations.rs"]
 mod operations;
 
