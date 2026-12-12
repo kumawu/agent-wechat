@@ -54,14 +54,17 @@ to its job:
 | Tests | Workflow and job |
 | --- | --- |
 | `release/*.test.mjs`, except `preflight`, `merge` and `image` | `ci.yml` `release-tools`; `release/crates.test.mjs` also runs in `rust-crates.yml` |
-| `ci/*.test.*`, `boat/*.test.mjs`, `revyl/*.test.mjs`, `release/build.test.py`, `release/{preflight,merge,image}.test.mjs`, `smoke/media-assertions.test.mjs`, `smoke/soak-counts.test.mjs`, `smoke/soak-moments.test.mjs` | `ci.yml` `helpers` |
+| `ci/*.test.*`, `boat/*.test.mjs`, `revyl/*.test.mjs`, `release/build.test.py`, `release/{preflight,merge,image}.test.mjs`, `smoke/media-assertions.test.mjs`, `smoke/soak-counts.test.mjs`, `smoke/soak-moments.test.mjs`, `smoke/soak-retention.test.mjs` | `ci.yml` `helpers` |
 | `interfaces/*.test.mjs` | `interfaces.yml` |
 | `i18n/*.test.mjs` | `ci.yml` `ts` and `docs` |
 
-Each workflow's top-level `paths` filter uses folder globs such as
-`scripts/release/**`. The job-level `dorny/paths-filter` lists in `ci.yml` and
-`native-distribution.yml` name scripts individually. If a script is missing
-there, a PR that changes it won't run its job.
+Most workflows' top-level `paths` filters use folder globs such as
+`scripts/release/**`, while `native-dist-{linux,windows,macos}.yml` also list
+the individual `scripts/ci/` and `scripts/smoke/` files they run in both
+`on.pull_request.paths` and `dorny/paths-filter`. The job-level
+`dorny/paths-filter` lists in `ci.yml`, `native-client.yml` and
+`native-dist-{linux,windows,macos}.yml` name scripts individually. If a script
+is missing there, a PR that changes it won't run its job.
 
 `native-release.yml` and the publish steps of `rust-crates.yml` run only during a
 release, so no PR exercises them. Run the unit tests of the scripts they call and

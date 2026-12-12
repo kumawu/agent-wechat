@@ -10,6 +10,7 @@ import { createHash } from "node:crypto";
 import { zstdDecompressSync } from "node:zlib";
 import { NativeWeChatClient } from "../../packages/shared/src/native-client.ts";
 import { assertSameUnavailableMedia } from "./media-assertions.mjs";
+import { countOf, readCounts } from "./soak-counts.mjs";
 
 const repository = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const binary =
@@ -88,6 +89,17 @@ async function remoteState() {
   const response = await fetch(`http://${remote.ready.upstream}/state`, { headers: { Authorization: `Bearer ${controlToken}` } });
   assert.equal(response.status, 200);
   return response.json();
+}
+// Sync and diagnostic counts for all accounts, from `/wx-dev/counts`;
+// the account event log no longer records these.
+async function syncCount(label) {
+  const token = (await readFile(hub.ready.tokenFile, "utf8")).trim();
+  const { sync } = await readCounts(hub.ready.endpoint, token);
+  assert.ok(Array.isArray(sync), `counts without a sync list: ${JSON.stringify(sync)}`);
+  return countOf(sync, label);
+}
+async function syncBatches() {
+  return syncCount("syncBatch");
 }
 async function attach() {
   const token = (await readFile(hub.ready.tokenFile, "utf8")).trim();
@@ -517,12 +529,10 @@ try {
   }
   assert.equal((await b.sendText("personal", "sim_mei", "Sent from client A", "send-from-a")).id, send.id);
   assert.equal((await remoteState()).accounts.find((item) => item.id === "personal").head, initialRemoteHead);
-  const beforeEcho = streamA.events.at(-1).cursor;
+  const batchesBeforeEcho = await syncBatches();
   await control({ op: "echo_send", account: "personal", client_id: Number(send.clientId) });
   await control({ op: "notify", account: "personal", count: 2 });
-  await waitFor("explicit fault-injected echo caught up", () =>
-    streamA.events.some((event) => event.kind === "sync.received" && BigInt(event.cursor) > BigInt(beforeEcho)),
-  );
+  await waitFor("explicit fault-injected echo caught up", async () => (await syncBatches()) > batchesBeforeEcho);
   assert.equal((await a.messages("personal", "sim_mei")).items.filter((item) => item.body === "Sent from client A").length, 1);
   assert.equal((await remoteState()).accounts.find((item) => item.id === "personal").acceptedSends, 1);
 
@@ -784,13 +794,15 @@ try {
   }
 
   const controlCursor = streamA.events.at(-1).cursor;
-  const skipped = (events, matches) =>
-    events.some((event) => event.kind === "account.control_observed" && event.data.projection === "skipped" && matches(event.data.control));
+  const skippedBeforeStatus = await syncCount("controlObserved:skipped:status_notification");
   await control({ op: "status_notification", account: "personal", operation_id: 2 });
   await control({ op: "status_notification", account: "personal", operation_id: 11 });
   await waitFor("unhandled status controls are skipped as handled", async () => {
-    const events = (await a.events("personal", controlCursor, 200)).items;
-    return [2, 11].every((operation) => skipped(events, (item) => item.classification === "status_notification" && item.operationIds.includes(operation)));
+    const usage = await a.storageUsage("personal");
+    const hasLabels = [2, 11].every((operation) =>
+      usage.skippedControls.some((item) => item.classification === "status_notification" && JSON.parse(item.operationIds ?? "[]").includes(operation)),
+    );
+    return hasLabels && (await syncCount("controlObserved:skipped:status_notification")) >= skippedBeforeStatus + 2;
   });
   await waitFor("skipped status controls don't hold their batches", async () => (await a.account("personal")).pendingProjectionBatches === 0);
   await control({ op: "inbound", account: "personal", peer: "sim_mei", body: "Live message after skipped status controls" });
@@ -802,12 +814,18 @@ try {
       .origin,
     "live",
   );
+  const skippedBeforeUnknown = await syncCount("controlObserved:skipped:unknown_native_command");
   await control({ op: "unknown_sync", account: "personal" });
-  await waitFor("unknown command is skipped as handled", async () =>
-    skipped((await a.events("personal", controlCursor, 200)).items, (item) => item.commandId === 9999),
-  );
+  await waitFor("unknown command is skipped as handled", async () => {
+    const usage = await a.storageUsage("personal");
+    return (
+      usage.skippedControls.some((item) => item.commandId === 9999) &&
+      (await syncCount("controlObserved:skipped:unknown_native_command")) >= skippedBeforeUnknown + 1
+    );
+  });
   await waitFor("skipped unknown command doesn't hold its batch", async () => (await a.account("personal")).pendingProjectionBatches === 0);
   assert.ok(!(await a.events("personal", controlCursor, 200)).items.some((event) => event.kind === "projection.blocked"));
+  assert.ok(!(await a.events("personal", controlCursor, 200)).items.some((event) => event.kind === "account.control_observed"));
   await unsubscribe(streamA);
   await unsubscribe(streamB);
   const logout = await a.logout("personal", "logout-personal");

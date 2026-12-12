@@ -137,7 +137,13 @@ impl Store {
         self.control(account, |db| {
             let tx = db.transaction()?;
             let pending: i64 = tx.query_row(
-                "SELECT (SELECT count(*) FROM apply_intents WHERE state!='projected')+(SELECT count(*) FROM message_recalls WHERE projection_state='pending')+(SELECT count(*) FROM outgoing_recalls WHERE phase IN ('queued','submitting','accepted'))",
+                &format!(
+                    "SELECT (SELECT count(*) FROM apply_intents \
+                     WHERE stream IN ({}) AND state IN ('pending','blocked'))\
+                     +(SELECT count(*) FROM message_recalls WHERE projection_state='pending')\
+                     +(SELECT count(*) FROM outgoing_recalls WHERE phase IN ('queued','submitting','accepted'))",
+                    crate::APPLY_INTENT_STREAMS_SQL
+                ),
                 [],
                 |r| r.get(0),
             )?;
@@ -164,9 +170,10 @@ impl Store {
             Ok(true)
         })
     }
-    /// Retire the exact published journal, checkpoint receipt and commit event
-    /// together. Newer received work keeps its own pending marker. A matching
-    /// retry after retirement is a no-op, never a second event.
+    /// Retire the exact published journal and record the checkpoint receipt
+    /// together, returning whether this call published it. Newer received
+    /// work keeps its own pending marker. A matching retry after retirement
+    /// is a no-op that returns `false`.
     pub fn finish_cursor_projection(
         &self,
         account: &str,
@@ -191,7 +198,17 @@ impl Store {
                 if journal.is_none() && prior.as_deref()==Some(hash.as_bytes()) { return Ok(false); }
                 bail!("cursor publication generation changed");
             }
-            let pending:i64 = tx.query_row("SELECT (SELECT count(*) FROM apply_intents WHERE state!='projected')+(SELECT count(*) FROM message_recalls WHERE projection_state='pending')+(SELECT count(*) FROM outgoing_recalls WHERE phase IN ('queued','submitting','accepted'))", [], |r| r.get(0))?;
+            let pending: i64 = tx.query_row(
+                &format!(
+                    "SELECT (SELECT count(*) FROM apply_intents \
+                     WHERE stream IN ({}) AND state IN ('pending','blocked'))\
+                     +(SELECT count(*) FROM message_recalls WHERE projection_state='pending')\
+                     +(SELECT count(*) FROM outgoing_recalls WHERE phase IN ('queued','submitting','accepted'))",
+                    crate::APPLY_INTENT_STREAMS_SQL
+                ),
+                [],
+                |r| r.get(0),
+            )?;
             if pending != 0 { bail!("cursor publication has unapplied commands"); }
             let received:Option<Vec<u8>> = tx.query_row("SELECT value FROM runtime WHERE key='received-cursor'", [], |r| r.get(0)).optional()?;
             let current = received.as_deref()==Some(expected_received);
@@ -202,9 +219,6 @@ impl Store {
             tx.execute("DELETE FROM runtime WHERE key='cursor-publication'", [])?;
             if current { tx.execute("DELETE FROM runtime WHERE key='cursor-projection-needed'", [])?; }
             else { tx.execute("INSERT INTO runtime VALUES('cursor-projection-needed',?1)ON CONFLICT(key)DO UPDATE SET value=excluded.value", [b"1".as_slice()])?; }
-            tx.execute("INSERT INTO events(kind,data_json,created_at)VALUES('sync.committed',?1,?2)", params![serde_json::to_string(&serde_json::json!({"profileCheckpoint":"complete","currentReceivedCheckpoint":current}))?,chrono::Utc::now().to_rfc3339()])?;
-            // Match the common event retention window in the same transaction.
-            crate::trim_events(&tx)?;
             tx.commit()?;
             Ok(true)
         })
@@ -291,7 +305,7 @@ mod tests {
             assert!(store
                 .finish_cursor_projection("one", &hash(), b"projected", b"journal", b"received")
                 .is_err());
-            assert_eq!(events(&store), 0);
+            assert_eq!(projected(&store), None);
         }
         store
             .control("one", |db| {
@@ -302,7 +316,7 @@ mod tests {
         assert!(store
             .finish_cursor_projection("one", &hash(), b"projected", b"journal", b"received")
             .unwrap());
-        assert_eq!(events(&store), 1);
+        assert_eq!(projected(&store).as_deref(), Some(&b"projected"[..]));
         // A new publication is also refused before it creates a journal.
         store
             .control("one", |db| {
@@ -314,13 +328,9 @@ mod tests {
             .stage_cursor_projection("one", b"received", b"next journal")
             .unwrap());
     }
-    fn events(store: &Store) -> usize {
-        store
-            .events("one", 0, 100)
-            .unwrap()
-            .iter()
-            .filter(|e| e.kind == "sync.committed")
-            .count()
+    /// The published checkpoint receipt, if any.
+    fn projected(store: &Store) -> Option<Vec<u8>> {
+        store.runtime("one", "projected-cursor").unwrap()
     }
     #[test]
     fn restored_received_cursor_and_pending_marker_survive_restart_together() {
@@ -336,7 +346,7 @@ mod tests {
             b"synthetic sealed received"
         );
         assert!(store.pending_cursor_projection("one").unwrap());
-        assert_eq!(events(&store), 0);
+        assert_eq!(projected(&store), None);
     }
     #[test]
     fn blocked_or_beyond_page_limit_intents_prevent_cursor_publication() {
@@ -375,14 +385,14 @@ mod tests {
         assert!(store
             .finish_cursor_projection("one", &hash(), b"projected", b"journal", b"received")
             .is_err());
-        assert_eq!(events(&store), 0);
+        assert_eq!(projected(&store), None);
         assert_eq!(
             store.runtime("one", "cursor-publication").unwrap().unwrap(),
             b"journal"
         );
     }
     #[test]
-    fn commit_event_and_checkpoint_receipts_roll_back_and_replay_atomically() {
+    fn checkpoint_receipts_roll_back_and_replay_atomically() {
         let (_dir, store) = fixture();
         store.restore_received_cursor("one", b"received").unwrap();
         assert!(store
@@ -391,7 +401,18 @@ mod tests {
         assert!(!store
             .stage_cursor_projection("one", b"received", b"replacement")
             .unwrap());
-        store.control("one",|db|{db.execute_batch("CREATE TRIGGER synthetic_fail_checkpoint BEFORE INSERT ON events WHEN NEW.kind='sync.committed' BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;")?;Ok(())}).unwrap();
+        // Fail the journal's retirement, the last step, after the receipts are
+        // written in the same transaction.
+        store
+            .control("one", |db| {
+                db.execute_batch(
+                    "CREATE TRIGGER synthetic_fail_checkpoint BEFORE DELETE ON runtime \
+                     WHEN OLD.key='cursor-publication' \
+                     BEGIN SELECT RAISE(ABORT,'synthetic failure'); END;",
+                )?;
+                Ok(())
+            })
+            .unwrap();
         assert!(store
             .finish_cursor_projection("one", &hash(), b"projected", b"journal", b"received")
             .is_err());
@@ -405,7 +426,10 @@ mod tests {
             .unwrap()
             .is_none());
         assert!(store.pending_cursor_projection("one").unwrap());
-        assert_eq!(events(&store), 0);
+        assert_eq!(
+            store.runtime("one", "cursor-publication").unwrap().unwrap(),
+            b"journal"
+        );
         store
             .control("one", |db| {
                 db.execute_batch("DROP TRIGGER synthetic_fail_checkpoint")?;
@@ -419,7 +443,10 @@ mod tests {
             .finish_cursor_projection("one", &hash(), b"projected", b"journal", b"received")
             .unwrap());
         assert!(!store.pending_cursor_projection("one").unwrap());
-        assert_eq!(events(&store), 1);
+        assert!(store
+            .runtime("one", "cursor-publication")
+            .unwrap()
+            .is_none());
         assert_eq!(
             store
                 .runtime("one", "projected-received-generation")
@@ -434,7 +461,6 @@ mod tests {
             store.runtime("one", "projected-cursor").unwrap().unwrap(),
             b"projected"
         );
-        assert_eq!(events(&store), 1);
     }
     #[test]
     fn generation_cas_keeps_newer_received_checkpoint_pending() {
@@ -461,13 +487,12 @@ mod tests {
             )
             .unwrap());
         assert!(store.pending_cursor_projection("one").unwrap());
-        let event = store
-            .events("one", 0, 10)
+        // The published receipt is for an older received cursor, so the
+        // newer one stays marked as needing projection.
+        assert!(store
+            .runtime("one", "cursor-projection-needed")
             .unwrap()
-            .into_iter()
-            .find(|e| e.kind == "sync.committed")
-            .unwrap();
-        assert_eq!(event.data["currentReceivedCheckpoint"], false);
+            .is_some());
         assert!(store
             .stage_cursor_projection("one", b"received-new", b"journal-new")
             .unwrap());
@@ -494,6 +519,10 @@ mod tests {
             )
             .unwrap());
         assert!(!store.pending_cursor_projection("one").unwrap());
-        assert_eq!(events(&store), 2);
+        assert!(store
+            .runtime("one", "cursor-projection-needed")
+            .unwrap()
+            .is_none());
+        assert_eq!(projected(&store).as_deref(), Some(&b"projected-new"[..]));
     }
 }

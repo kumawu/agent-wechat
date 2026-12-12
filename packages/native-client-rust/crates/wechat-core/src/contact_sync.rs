@@ -3,6 +3,7 @@
 use super::*;
 use wechat_error::codes;
 use wechat_protocol::contact_sync::{self, ContactSyncBatch};
+use wechat_protocol::openim::ContactSyncScene;
 
 /// A sealed `rs_config` publication journal: the original MMKV files and the
 /// value to append. The WeCom stream (`sync_12`) uses the same shape.
@@ -22,6 +23,18 @@ impl Drop for Publication {
         self.cursor.zeroize();
     }
 }
+/// Which session fence guards an `rs_config` (`sync_11`) append.
+#[derive(Clone, Copy)]
+pub(super) enum ContactCheckpointGuard<'a> {
+    /// Active push loop (`drain_contact_sync`): checks `push_state`.
+    Push(&'a SessionFence),
+    /// Online recovery (`recover_projection_online` / startup retry): checks
+    /// `logged-out` and `session_state` without requiring `desired == "connected"`.
+    Session(&'a SessionFence),
+    /// Offline CLI recovery (`recover_projection`): no live session fence.
+    Offline,
+}
+
 impl Core {
     pub(super) fn contact_store(
         &self,
@@ -40,7 +53,7 @@ impl Core {
         let path = wechat_profile::account_contact_sync_store_path(&location, &identity)?;
         Ok((location, identity, path))
     }
-    fn profile_contact_cursor(&self, account: &str) -> Result<Vec<u8>> {
+    pub(super) fn profile_contact_cursor(&self, account: &str) -> Result<Vec<u8>> {
         let (location, identity, path) = self.contact_store(account)?;
         let data = checkpoint::read_cursor_file(&path, location.root(), 4 * 1024 * 1024)?;
         let metadata =
@@ -62,40 +75,68 @@ impl Core {
         contact_sync::validate_cursor(&cursor)?;
         Ok(cursor)
     }
+    /// Run the contact drain (CGI 8674) from `scene`, following continue
+    /// flags with scene 4. `notify` is the push's notify sequence, 0 at
+    /// login; Linux sends it as field 3 on every page.
     pub(super) async fn drain_contact_sync(
         self: &Arc<Self>,
         account: &str,
         fence: &SessionFence,
+        scene: ContactSyncScene,
+        notify: u64,
     ) -> Result<()> {
         if self.upstream.kind() == crate::upstream::UpstreamKind::Simulator {
             return Ok(());
         }
         for page in 0..32 {
+            let scene = if page == 0 {
+                scene
+            } else {
+                ContactSyncScene::Continuation
+            };
             let guard = self.lock_account(account).await?;
             let core = self.clone();
             let owned = account.to_owned();
             let active = fence.clone();
             let more = blocking(move || {
-                let mut permit = crate::account_network::AccountNetworkPermit { guard: Some(guard), runtime: tokio::runtime::Handle::current() };
+                let mut permit = crate::account_network::AccountNetworkPermit {
+                    guard: Some(guard),
+                    runtime: tokio::runtime::Handle::current(),
+                };
                 let mut state = core.push_state(&owned, &active)?;
                 core.project_contact_pending(&owned)?;
                 core.publish_contact_checkpoint(&owned, &active)?;
-                let expected = core.store.runtime(&owned, "account-state")?.context(codes::AUTH_REQUIRED)?;
+                let expected = core
+                    .store
+                    .runtime(&owned, "account-state")?
+                    .context(codes::AUTH_REQUIRED)?;
                 let cursor = core.contact_cursor(&owned)?;
                 let sync_cursor = core.cursor(&owned)?;
-                let batch = permit.transfer(&core, &owned, || core.account_upstream(&owned)?.contact_sync(&mut state, &cursor, &sync_cursor, page != 0))?;
+                let rpc = contact_sync::sync_request(&state, scene, notify, &cursor, &sync_cursor)?;
+                let raw = permit.transfer(&core, &owned, || {
+                    core.account_upstream(&owned)?
+                        .contact_rpc_raw(&mut state, &rpc)
+                })?;
+                let batch = contact_sync::decode(&raw)?;
                 core.save_push_state(&owned, &state, &expected, &active)?;
                 let more = batch.continuation.iter().any(|value| *value != 0);
                 let stalled = more && batch.cursor == cursor;
                 core.commit_contact_batch(&owned, batch)?;
                 core.publish_contact_checkpoint(&owned, &active)?;
-                if stalled { bail!(codes::CONTACT_SYNC_CURSOR_DID_NOT_PROGRESS); }
+                if stalled {
+                    bail!(codes::CONTACT_SYNC_CURSOR_DID_NOT_PROGRESS);
+                }
                 if !more {
-                    core.store.put_runtime(&owned, "contact-sync-ready", core.ownership_generation.as_bytes())?;
-                    core.store.append_event(&owned, "contacts.sync", &json!({"state":"caught_up","pendingProjectionBatches":core.store.pending_contact_sync_count(&owned)?}))?;
+                    core.store.put_runtime(
+                        &owned,
+                        "contact-sync-ready",
+                        core.ownership_generation.as_bytes(),
+                    )?;
+                    core.count_sync(crate::SyncWork::ContactSyncCaughtUp);
                 }
                 Ok(more)
-            }).await?;
+            })
+            .await?;
             if !more {
                 return Ok(());
             }
@@ -114,12 +155,7 @@ impl Core {
                 .seal(account, "contact-received-cursor", &batch.cursor)?,
         )?;
         self.project_contact_pending(account)?;
-        self.store.append_event_once(
-            account,
-            &format!("received:{id}"),
-            "contacts.sync",
-            &json!({"batchId":id,"commandCount":batch.commands.len(),"state":"received"}),
-        )?;
+        self.count_sync(crate::SyncWork::ContactSyncBatch);
         Ok(())
     }
     /// Apply staged contact-drain and WeCom pages. Returns the batches left
@@ -167,8 +203,10 @@ impl Core {
                 self.store.append_event_once(
                     account,
                     &format!("blocked:{id}"),
-                    "projection.blocked",
-                    &json!({"batchId":id,"stream":"contact","commands":blockers}),
+                    &wechat_store::Diagnostic::new(
+                        wechat_store::EventKind::ProjectionBlocked,
+                        json!({"batchId":id,"stream":"contact","commands":blockers}),
+                    ),
                 )?;
                 if held.len() < held_batches::HELD_BATCH_REPORT_LIMIT {
                     held.push(json!({"batchId":id,"stream":"contact","commands":blockers,"blockedCommandCount":blocked_count,"truncated":blocked_count>50}));
@@ -182,12 +220,86 @@ impl Core {
         account: &str,
         fence: &SessionFence,
     ) -> Result<()> {
+        self.publish_contact_checkpoint_inner(account, ContactCheckpointGuard::Push(fence))
+    }
+
+    #[cfg(test)]
+    pub(super) fn project_pending(&self, account: &str) -> Result<Value> {
+        self.project_pending_with_yield(account, false, None)
+    }
+
+    /// Keep online and offline recovery in the same order.
+    fn prepare_projection_recovery(&self, account: &str) -> Result<()> {
+        self.repair_group_mutations(account)?;
+        self.repair_contact_mutations(account)?;
+        self.repair_message_forwards(account)?;
+        self.refresh_incoming_groups(account, false)?;
+        self.refresh_big_xml(account, false)?;
+        self.settle_stale_streaming_voices(account, chrono::Utc::now().timestamp())?;
+        if self.store.pending_sync(account)?.is_empty() {
+            self.store.retry_blocked(account)?;
+        }
+        Ok(())
+    }
+
+    /// Run recovery, publishing the contact checkpoint before the message
+    /// checkpoint so both clear cleanly without duplicate MMKV appends.
+    pub(super) fn finish_projection_recovery(
+        &self,
+        account: &str,
+        guard: ContactCheckpointGuard<'_>,
+        yield_writer: Option<&mut dyn FnMut() -> Result<()>>,
+    ) -> Result<Value> {
+        self.prepare_projection_recovery(account)?;
+        self.project_pending_inner(account, false, Some(guard), yield_writer)
+    }
+
+    pub(super) fn publish_recovered_contact_checkpoint(
+        &self,
+        account: &str,
+        guard: ContactCheckpointGuard<'_>,
+    ) {
+        if self
+            .store
+            .pending_contact_sync_count(account)
+            .is_ok_and(|pending| pending == 0)
+        {
+            let _ = self.publish_contact_checkpoint_inner(account, guard);
+        }
+    }
+
+    pub(super) fn publish_contact_checkpoint_inner(
+        &self,
+        account: &str,
+        guard: ContactCheckpointGuard<'_>,
+    ) -> Result<()> {
         if self.store.pending_contact_sync_count(account)? != 0 {
             return Ok(());
         }
         let Some(received) = self.store.runtime(account, "contact-received-cursor")? else {
             return Ok(());
         };
+        let is_recovery = !matches!(guard, ContactCheckpointGuard::Push(_));
+        if is_recovery
+            && self
+                .store
+                .runtime(account, "contact-cursor-publication")?
+                .is_none()
+            && self
+                .store
+                .runtime(account, "contact-projected-cursor")?
+                .is_some_and(|bytes| !bytes.is_empty())
+            && self
+                .store
+                .runtime(account, "contact-projected-received-generation")?
+                .as_deref()
+                == Some(format!("{:x}", Sha256::digest(&received)).as_bytes())
+        {
+            return Ok(());
+        }
+        if is_recovery && self.identity_binding(account)?.is_none() {
+            return Ok(());
+        }
         // Both streams append to `rs_config`, and a journal binds the file as
         // it was. Never start a publication while the WeCom stream's journal
         // waits: that would make it stale. Its next pass finishes it first.
@@ -263,12 +375,27 @@ impl Core {
             &journal.username,
             &journal.cursor,
         )?;
-        wechat_profile::publish_mmkv_append_guarded(
-            &path,
-            &staged,
-            &self.write_options(account, purpose)?,
-            || self.push_state(account, fence).is_ok(),
-        )?;
+        let options = self.write_options(account, purpose)?;
+        match guard {
+            ContactCheckpointGuard::Push(fence) => {
+                wechat_profile::publish_mmkv_append_guarded(&path, &staged, &options, || {
+                    self.push_state(account, fence).is_ok()
+                })?;
+            }
+            ContactCheckpointGuard::Session(fence) => {
+                wechat_profile::publish_mmkv_append_guarded(&path, &staged, &options, || {
+                    self.store
+                        .runtime(account, "logged-out")
+                        .ok()
+                        .flatten()
+                        .is_none()
+                        && self.session_state(account, fence).is_ok()
+                })?;
+            }
+            ContactCheckpointGuard::Offline => {
+                wechat_profile::publish_mmkv_append(&path, &staged, &options)?;
+            }
+        }
         self.store.finish_contact_cursor_projection(
             account,
             &received,
@@ -434,7 +561,8 @@ mod tests {
                 .events("one", 0, 200)
                 .unwrap()
                 .iter()
-                .filter(|event| event.kind == "contacts.updated")
+                .filter(|event| event.kind == "contact.updated"
+                    && event.data["source"] == "remote_sync")
                 .count(),
             3
         );

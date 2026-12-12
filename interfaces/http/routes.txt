@@ -31,7 +31,10 @@ request ContactLookupRequest.ids | array of string, required | One or two distin
 request ContactMutationKeyQuery | object, rejects unknown fields | Original key for inspecting a contact mutation.
 request ContactMutationKeyQuery.key | string, required | Original submitted idempotency key.
 request ContentQuery | object, rejects unknown fields | Options for fetching media bytes.
-request ContentQuery.representation | string, values original|preview | The file itself or its preview. Defaults to the original.
+request ContentQuery.download | boolean, nullable, default null | When true or `1`, respond with `Content-Disposition: attachment` for saving to disk.
+request ContentQuery.filename | string, nullable, default null | Optional safe attachment basename used when `download` is enabled.
+request ContentQuery.representation | string, values original|preview, default original | The file itself or its preview. Defaults to the original.
+request ContentQuery.ticket | string, nullable, default null | Short-lived multi-use stream ticket from `POST /v1/accounts/{a}/media-tickets` for callers that cannot send an `Authorization` header.
 request CreateAccountRequest | object, rejects unknown fields | Request to register a new account.
 request CreateAccountRequest.alias | string, nullable | A friendly name that can be used in place of the ID.
 request CreateAccountRequest.id | string, nullable | Account ID. Omit it and the daemon generates one.
@@ -41,9 +44,30 @@ request EventQuery | object, rejects unknown fields | Options for reading the ev
 request EventQuery.after | string, nullable, default null | Return events after this cursor, a decimal string. Defaults to 0, which returns `event_cursor_expired` once older events have been dropped; use `newest` to start at the end.
 request EventQuery.limit | integer, nullable, min 0, format uint | Events per JSON page. Defaults to 100. The stream ignores it.
 request EventQuery.newest | boolean, default false | True to start at the end of the log instead of a cursor: a JSON page holds the most recent events, oldest first, and its `nextCursor` is the newest event's cursor; the stream sends only events added after it connects, unless a `Last-Event-ID` header resumes it. Cannot be combined with `after`.
-request FavoriteAddInput | object, rejects unknown fields | What to add to Favorites: a chat message, or a piece of text on its own. Give exactly one of the two.
+request FavoriteAddInput | object, rejects unknown fields | What to add to Favorites: a chat message, a piece of text on its own, or a note. Give exactly one of the three.
 request FavoriteAddInput.messageId | string, nullable, default null | ID of a message, from the message list: a text, link, location, picture or video. Adding a message that is already a favorite moves that favorite to the top, as WeChat does.
+request FavoriteAddInput.note | object, nullable, default null, rejects unknown fields | A note to make, as WeChat's note editor makes one. Each add makes a new note, even with the same text.
+request FavoriteAddInput.note.blocks | array of object, nullable | Ordered text and media blocks for the note (at most 30 media attachments).
+request FavoriteAddInput.note.blocks[] | object | One ordered block in a Favorites note's `blocks` list.
+request FavoriteAddInput.note.blocks[].dataId | string, required, when kind existing | Stored attachment `dataId`, from `GET /v1/accounts/{account}/favorites/{id}`.
+request FavoriteAddInput.note.blocks[].kind | string, required, values text|image|video|file|message|existing | text: Text paragraphs. Each line becomes a paragraph and empty lines are kept; image: A picture staged through `POST /v1/accounts/{account}/uploads`; video: A video staged through `POST /v1/accounts/{account}/uploads`; file: A file staged through `POST /v1/accounts/{account}/uploads`; message: A picture, video or file copied from an existing chat message; existing: An existing picture, video or file kept from the note being edited. Valid only on `PUT /v1/accounts/{account}/favorites/{id}/note`
+request FavoriteAddInput.note.blocks[].messageId | string, required, when kind message | Message ID from the message list (picture, video or file message).
+request FavoriteAddInput.note.blocks[].sourceId | string, required, when kind image|video|file | Upload ID returned by `POST /v1/accounts/{account}/uploads`.
+request FavoriteAddInput.note.blocks[].text | string, required, when kind text | The text to insert. Across all text blocks in the note, at most 100,000 characters total and 10,000 characters per line.
+request FavoriteAddInput.note.text | string, nullable | Plain text for the note. When creating a note, produces a text-only note. When editing a note, replaces its text while keeping every stored media attachment after the text. Each line becomes a paragraph; empty lines are kept. At most 100,000 characters, and 10,000 in one line.
 request FavoriteAddInput.text | string, nullable, default null | Text to save as a text favorite of its own, from no chat, as the official client saves such text (at most 512 KiB). Adding the same text again moves its favorite to the top.
+request FavoriteMediaTransferRequest | object, rejects unknown fields | Request to download one copy of a favorite item's attachment.
+request FavoriteMediaTransferRequest.assetId | string, nullable, default null | ID of the specific attachment to download. When null, the daemon picks the attachment that matches `quality`.
+request FavoriteMediaTransferRequest.quality | string, values best|thumbnail|standard|original|normal|encoded, default best | Which copy to download. The default is `best`.
+request FavoriteNoteInput | object, rejects unknown fields | Content for creating a Favorites note (`POST /v1/accounts/{account}/favorites`) or replacing one (`PUT /v1/accounts/{account}/favorites/{id}/note`). Give either `text` or `blocks`, not both.
+request FavoriteNoteInput.blocks | array of object, nullable | Ordered text and media blocks for the note (at most 30 media attachments).
+request FavoriteNoteInput.blocks[] | object | One ordered block in a Favorites note's `blocks` list.
+request FavoriteNoteInput.blocks[].dataId | string, required, when kind existing | Stored attachment `dataId`, from `GET /v1/accounts/{account}/favorites/{id}`.
+request FavoriteNoteInput.blocks[].kind | string, required, values text|image|video|file|message|existing | text: Text paragraphs. Each line becomes a paragraph and empty lines are kept; image: A picture staged through `POST /v1/accounts/{account}/uploads`; video: A video staged through `POST /v1/accounts/{account}/uploads`; file: A file staged through `POST /v1/accounts/{account}/uploads`; message: A picture, video or file copied from an existing chat message; existing: An existing picture, video or file kept from the note being edited. Valid only on `PUT /v1/accounts/{account}/favorites/{id}/note`
+request FavoriteNoteInput.blocks[].messageId | string, required, when kind message | Message ID from the message list (picture, video or file message).
+request FavoriteNoteInput.blocks[].sourceId | string, required, when kind image|video|file | Upload ID returned by `POST /v1/accounts/{account}/uploads`.
+request FavoriteNoteInput.blocks[].text | string, required, when kind text | The text to insert. Across all text blocks in the note, at most 100,000 characters total and 10,000 characters per line.
+request FavoriteNoteInput.text | string, nullable | Plain text for the note. When creating a note, produces a text-only note. When editing a note, replaces its text while keeping every stored media attachment after the text. Each line becomes a paragraph; empty lines are kept. At most 100,000 characters, and 10,000 in one line.
 request FavoriteQuery | object, rejects unknown fields | Filters and paging for the Favorites list.
 request FavoriteQuery.cursor | string, nullable | `nextCursor` from the previous page of the same filters.
 request FavoriteQuery.limit | integer, nullable, min 0, format uint | Page size, from 1 to 200. The default is 50.
@@ -110,7 +134,10 @@ request MessageForwardRequest.title | string, nullable | Optional chat-history t
 request MomentCommentBody | object, rejects unknown fields | A comment to post on a Moments post.
 request MomentCommentBody.replyTo | string, nullable | Reply to this comment of the post, by the ID the post's comments give it. Replying to the comment of someone who is not a friend is refused.
 request MomentCommentBody.text | string, required | Comment text.
-request MomentMediaQuery | object, rejects unknown fields | Which file of a post's photo or video.
+request MomentMediaQuery | object, rejects unknown fields | Which file of a post's photo or video, or a Channels favorite's cover or video.
+request MomentMediaQuery.download | boolean, nullable, default null | When true or `1`, respond with `Content-Disposition: attachment` for saving to disk.
+request MomentMediaQuery.filename | string, nullable, default null | Optional safe attachment basename used when `download` is enabled.
+request MomentMediaQuery.ticket | string, nullable, default null | Short-lived multi-use stream ticket from `POST /v1/accounts/{a}/media-tickets` for callers that cannot send an `Authorization` header.
 request MomentMediaQuery.variant | string, nullable, values thumb|full | `thumb` for the thumbnail (a video's cover), `full` for the photo or video (default).
 request MomentNoticesQuery | object, rejects unknown fields | Which page of Moments notices to list.
 request MomentNoticesQuery.before | string, nullable | Continue below this notice ID: the previous page's `next`.
@@ -118,10 +145,97 @@ request MomentNoticesQuery.limit | integer, nullable, min 0, format uint | Retur
 request MomentNoticesQuery.unread | boolean, nullable | Only unread notices.
 request MomentPostRequest | object, rejects unknown fields | A post to publish to Moments.
 request MomentPostRequest.content | object, required | What the post holds.
-request MomentPostRequest.content.kind | string, required, values text|images|video | text: Text only; images: One to nine photos (JPEG, PNG or BMP) and optional text; video: One video of more than 1 and at most 30 seconds (MP4, MOV or 3GP) and optional text
+request MomentPostRequest.content.account | string, nullable, default null, when kind article | The Official Account's WeChat ID (`gh_…`), written as the post's source. The official client leaves it empty when the article view gives none.
+request MomentPostRequest.content.accountName | string, nullable, default null, when kind article | The Official Account's name.
+request MomentPostRequest.content.authIconType | integer, nullable, format int64, default null, when kind channels_video | The author's verification icon type.
+request MomentPostRequest.content.author | string, nullable, default null, when kind note | The note's author.
+request MomentPostRequest.content.avatar | string, nullable, default null, when kind channels_video | The author's avatar address.
+request MomentPostRequest.content.bizUsername | string, nullable, default null, when kind channels_video | The author's linked Official Account.
+request MomentPostRequest.content.brandType | integer, nullable, min 0, format uint32, default null, when kind article | The account's brand type (`publicBrandContactType`) as the article view reports it; 6 is a public photo account.
+request MomentPostRequest.content.coverUrl | string, nullable, default null, when kind channels_live | The live stream's cover address.
+request MomentPostRequest.content.editTime | integer, nullable, format int64, default null, when kind note | When the note was last edited, in Unix seconds.
+request MomentPostRequest.content.editUser | string, nullable, default null, when kind note | The WeChat ID that last edited the note.
+request MomentPostRequest.content.editor | string, nullable, default null, when kind note | Who last edited the note.
+request MomentPostRequest.content.favoriteId | integer, required, min 0, format uint64, when kind note | The note's Favorites ID (`favlocalid`).
+request MomentPostRequest.content.feedType | integer, nullable, min 0, format uint32, default null, when kind channels_video | Channels feed type.
+request MomentPostRequest.content.headUrl | string, nullable, default null, when kind channels_live | The host's avatar address.
+request MomentPostRequest.content.height | integer, nullable, format int32, default null, when kind channels_live | The cover's height in pixels.
+request MomentPostRequest.content.items | array of object, required, when kind note | The note's items, at most 200.
+request MomentPostRequest.content.items[] | object, rejects unknown fields | One item of a shared Favorites note (`<dataitem>`), with its Favorites CDN addresses kept as given.
+request MomentPostRequest.content.items[].dataId | string, nullable, default null | Item ID (`dataid`).
+request MomentPostRequest.content.items[].dataSourceId | string, nullable, default null | Source item ID (`datasourceid`).
+request MomentPostRequest.content.items[].dataType | integer, required, format int32 | Favorites item type (`datatype`), such as 1 for text and 2 for an image.
+request MomentPostRequest.content.items[].fields | object, default {} | The item's values by Favorites field name, such as `datadesc`, `datafmt`, `cdndataurl`, `cdndatakey`, `cdnthumburl`, `cdnthumbkey`, `fullmd5` and `datasize`. Only the official note serializer's plain fields are accepted; nested records are not.
+request MomentPostRequest.content.items[].htmlId | string, nullable, default null | The note's HTML element ID (`htmlid`).
+request MomentPostRequest.content.kind | string, required, values text|images|video|link|article|channels_video|channels_live|lite_app|note | text: Text only; images: One to nine photos (JPEG, PNG or BMP) and optional text; video: One video of more than 1 and at most 30 seconds (MP4, MOV or 3GP) and optional text; link: A web page, shared as the official client shares one from its web view: a card with the page's title and an optional cover; article: An Official Account article, shared as the official client shares one from its article view. With `photoSet` it is a photo-set article; channels_video: A Channels post, shared as the official Channels player shares one. Its addresses are kept as given; nothing is uploaded; channels_live: A Channels live stream, shared as the official Channels player shares one. Its addresses are kept as given; nothing is uploaded; lite_app: A LiteApp page, shared as the official client shares one from its web view; note: A note from Favorites, shared as the official Favorites viewer shares one. Its items keep their Favorites addresses; only the cover is uploaded
+request MomentPostRequest.content.liteAppId | string, required, when kind lite_app | The LiteApp's ID.
+request MomentPostRequest.content.liteAppSource | string, nullable, default null, when kind lite_app | The LiteApp source value (`<liteApp><source>`). Named apart from the video kind's `source` upload ID.
+request MomentPostRequest.content.liveStatus | integer, nullable, min 0, format uint32, default null, when kind channels_live | The live status as the player reports it.
+request MomentPostRequest.content.media | array of object, default [], when kind channels_video | The Channels post's videos or photos.
+request MomentPostRequest.content.mediaCount | integer, nullable, min 0, format uint32, default null, when kind channels_video | How many photos or videos the Channels post has.
+request MomentPostRequest.content.media[] | object, rejects unknown fields | One video or photo of a shared Channels post, as the Channels player describes it. Addresses are kept as given.
+request MomentPostRequest.content.media[].coverUrl | string, nullable, default null | Cover address.
+request MomentPostRequest.content.media[].duration | integer, nullable, min 0, format uint32, default null | Play length in seconds (`videoPlayDuration`).
+request MomentPostRequest.content.media[].fullCoverUrl | string, nullable, default null | Full-size cover address.
+request MomentPostRequest.content.media[].height | integer, nullable, min 0, format uint32, default null | Height in pixels.
+request MomentPostRequest.content.media[].mediaType | integer, nullable, min 0, format uint32, default null | Channels media type (`mediaType`), such as 4 for a video.
+request MomentPostRequest.content.media[].thumbUrl | string, nullable, default null | Thumbnail address.
+request MomentPostRequest.content.media[].url | string, nullable, default null | Media address.
+request MomentPostRequest.content.media[].width | integer, nullable, min 0, format uint32, default null | Width in pixels.
+request MomentPostRequest.content.minVersion | string, nullable, default null, when kind lite_app | The lowest LiteApp version that opens the page.
+request MomentPostRequest.content.nonceId | string, required, when kind channels_live | The live stream's nonce ID (`finderNonceID`).
+request MomentPostRequest.content.objectNonceId | string, required, when kind channels_video | The Channels post's object nonce ID.
+request MomentPostRequest.content.path | string, nullable, default null, when kind lite_app | The page path inside the LiteApp.
+request MomentPostRequest.content.photoSet | object, nullable, default null, rejects unknown fields, when kind article | For a photo-set article, its photo count and photo-set cover. Give `cover` too: clients show the photo set only when the post has both images, and a plain article card otherwise.
+request MomentPostRequest.content.photoSet.count | integer, required, min 0, format uint32 | How many photos the article has; at least 1.
+request MomentPostRequest.content.photoSet.cover | object, required, rejects unknown fields | The photo set's cover.
+request MomentPostRequest.content.photoSet.cover.source | string, nullable, default null | ID of an image (JPEG, PNG or BMP) uploaded with `POST /uploads`.
+request MomentPostRequest.content.photoSet.cover.url | string, nullable, default null | An `https://` image address (JPEG, PNG or BMP) on a public host, of at most 8 MiB. An `http://` address is fetched as `https://`.
+request MomentPostRequest.content.query | string, nullable, default null, when kind lite_app | The page's query string.
 request MomentPostRequest.content.source | string, required, when kind video | ID of the video uploaded with `POST /uploads`.
 request MomentPostRequest.content.sources | array of string, required, when kind images | IDs of the photos uploaded with `POST /uploads`, in post order.
+request MomentPostRequest.content.width | integer, nullable, format int32, default null, when kind channels_live | The cover's width in pixels.
+request MomentPostRequest.content[article].appId | string, nullable, default null, when kind article | The WeChat app ID of the app sharing the article; usually absent.
+request MomentPostRequest.content[article].cover | object, nullable, default null, rejects unknown fields, when kind article | The article's cover.
+request MomentPostRequest.content[article].cover.source | string, nullable, default null | ID of an image (JPEG, PNG or BMP) uploaded with `POST /uploads`.
+request MomentPostRequest.content[article].cover.url | string, nullable, default null | An `https://` image address (JPEG, PNG or BMP) on a public host, of at most 8 MiB. An `http://` address is fetched as `https://`.
+request MomentPostRequest.content[article].text | string, default , when kind article | The post text; may be empty.
+request MomentPostRequest.content[article].title | string, required, when kind article | The article's title; not empty.
+request MomentPostRequest.content[article].url | string, required, when kind article | The article's `https://` or `http://` address.
+request MomentPostRequest.content[channels_live].authIconUrl | string, nullable, default null, when kind channels_live | The host's verification icon address.
+request MomentPostRequest.content[channels_live].description | string, nullable, default null, when kind channels_live | The live stream's title.
+request MomentPostRequest.content[channels_live].liveId | string, required, when kind channels_live | The live stream's ID (`finderLiveID`).
+request MomentPostRequest.content[channels_live].nickname | string, nullable, default null, when kind channels_live | The host's Channels name.
+request MomentPostRequest.content[channels_live].objectId | string, required, when kind channels_live | The live stream's object ID (`finderObjectID`).
+request MomentPostRequest.content[channels_live].text | string, default , when kind channels_live | The post text; may be empty.
+request MomentPostRequest.content[channels_live].username | string, required, when kind channels_live | The host's Channels ID (`finderUsername`).
+request MomentPostRequest.content[channels_video].authIconUrl | string, nullable, default null, when kind channels_video | The author's verification icon address.
+request MomentPostRequest.content[channels_video].description | string, nullable, default null, when kind channels_video | The Channels post's description.
+request MomentPostRequest.content[channels_video].liveId | string, nullable, default null, when kind channels_video | The author's live stream ID, when live.
+request MomentPostRequest.content[channels_video].nickname | string, nullable, default null, when kind channels_video | The author's Channels name.
+request MomentPostRequest.content[channels_video].objectId | string, required, when kind channels_video | The Channels post's object ID.
+request MomentPostRequest.content[channels_video].text | string, default , when kind channels_video | The post text; may be empty.
+request MomentPostRequest.content[channels_video].username | string, nullable, default null, when kind channels_video | The author's Channels ID (`…@finder`).
 request MomentPostRequest.content[images].text | string, default , when kind images | The post text; may be empty.
+request MomentPostRequest.content[link].appId | string, nullable, default null, when kind link | The WeChat app ID of the app sharing the page, shown as the card's source; usually absent.
+request MomentPostRequest.content[link].cover | object, nullable, default null, rejects unknown fields, when kind link | The card's cover; none shows the card without an image.
+request MomentPostRequest.content[link].cover.source | string, nullable, default null | ID of an image (JPEG, PNG or BMP) uploaded with `POST /uploads`.
+request MomentPostRequest.content[link].cover.url | string, nullable, default null | An `https://` image address (JPEG, PNG or BMP) on a public host, of at most 8 MiB. An `http://` address is fetched as `https://`.
+request MomentPostRequest.content[link].text | string, default , when kind link | The post text; may be empty.
+request MomentPostRequest.content[link].title | string, required, when kind link | The card's title; not empty.
+request MomentPostRequest.content[link].url | string, required, when kind link | The page's `https://` or `http://` address.
+request MomentPostRequest.content[lite_app].appId | string, nullable, default null, when kind lite_app | The WeChat app ID shown as the card's source.
+request MomentPostRequest.content[lite_app].cover | object, nullable, default null, rejects unknown fields, when kind lite_app | The card's cover.
+request MomentPostRequest.content[lite_app].cover.source | string, nullable, default null | ID of an image (JPEG, PNG or BMP) uploaded with `POST /uploads`.
+request MomentPostRequest.content[lite_app].cover.url | string, nullable, default null | An `https://` image address (JPEG, PNG or BMP) on a public host, of at most 8 MiB. An `http://` address is fetched as `https://`.
+request MomentPostRequest.content[lite_app].text | string, default , when kind lite_app | The post text; may be empty.
+request MomentPostRequest.content[lite_app].title | string, required, when kind lite_app | The card's title; not empty.
+request MomentPostRequest.content[lite_app].url | string, nullable, default null, when kind lite_app | The page's `https://` or `http://` web address.
+request MomentPostRequest.content[note].cover | object, nullable, default null, rejects unknown fields, when kind note | The card's cover.
+request MomentPostRequest.content[note].cover.source | string, nullable, default null | ID of an image (JPEG, PNG or BMP) uploaded with `POST /uploads`.
+request MomentPostRequest.content[note].cover.url | string, nullable, default null | An `https://` image address (JPEG, PNG or BMP) on a public host, of at most 8 MiB. An `http://` address is fetched as `https://`.
+request MomentPostRequest.content[note].text | string, default , when kind note | The post text; may be empty.
+request MomentPostRequest.content[note].title | string, required, when kind note | The note's title; not empty.
 request MomentPostRequest.content[text].text | string, required, when kind text | The post text; not empty.
 request MomentPostRequest.content[video].text | string, default , when kind video | The post text; may be empty.
 request MomentPostRequest.mentions | array of string, default [] | WeChat IDs of up to 10 people to mention. Not allowed with `only_me`.
@@ -196,6 +310,14 @@ request NativeMediaBatchRequest | object, rejects unknown fields | Messages whos
 request NativeMediaBatchRequest.messageIds | array of string, required | IDs of the messages to look up, from 1 to 40 per request.
 request NativeMediaJobRetryRequest | object, rejects unknown fields | Options for retrying a media job.
 request NativeMediaJobRetryRequest.reuseCompletedUpload | boolean, nullable | True to reuse the upload a send job already finished instead of uploading again. The retry-completed-upload route requires true here.
+request NativeMediaTicketRequest | object | Request to issue a short-lived, multi-use media stream ticket bound to one media asset or Moments media item on this account.
+request NativeMediaTicketRequest.assetId | string, required, when kind asset | Media asset identifier from `/media` or `/media/lookup`.
+request NativeMediaTicketRequest.favoriteId | integer, required, min 0, format uint32, when kind favorite_channels | Positive favorite identifier from `/favorites`.
+request NativeMediaTicketRequest.index | integer, required, min 0, format uint, when kind moment | Zero-based media item index (`0..64`).
+request NativeMediaTicketRequest.kind | string, required, values asset|moment|favorite_channels | asset: Authorize `GET`/`HEAD /v1/accounts/{a}/media/{assetId}/content`; moment: Authorize `GET`/`HEAD /v1/accounts/{a}/moments/{postId}/media/{index}/content`; favorite_channels: Authorize `GET`/`HEAD /v1/accounts/{a}/favorites/{favoriteId}/channels/content`
+request NativeMediaTicketRequest.postId | string, required, when kind moment | Decimal Moments post identifier.
+request NativeMediaTicketRequest.representation | string, nullable, values original|preview, default null, when kind asset | Which representation to serve (`original` or `preview`). Defaults to `original`.
+request NativeMediaTicketRequest.variant | string, nullable, values thumb|full, default null, when kind moment|favorite_channels | Which variant to serve (`full` or `thumb`). Defaults to `full`.
 request NativeMediaWritebackRequest | object, rejects unknown fields | Request to repair saved media records from bytes the daemon already holds. It never downloads or sends anything.
 request NativeMediaWritebackRequest.limit | integer, required, min 0, format uint | How many saved media records to repair in this request, from 1 to 100.
 request NativeReadRequest | object, rejects unknown fields | Request to mark a chat as read.
@@ -216,6 +338,8 @@ request NativeTextSendRequest.quote.messageId | string, required | ID of the sav
 request NativeTextSendRequest.quote.serverId | string, required | The quoted message's `serverId`, copied as a string. The request is refused if it does not match the saved message.
 request NativeTextSendRequest.text | string, required | The message text. A quote reply can hold up to 16 KiB and other text up to 64 KiB, including mention names.
 request NativeTextSendRequest.threadId | string, required | ID of the chat to send to.
+request NativeThreadFoldRequest | object, rejects unknown fields | Request to fold a chat into "Minimized Groups" or take it out.
+request NativeThreadFoldRequest.folded | boolean, required | True to fold the chat, which must be muted, and false to unfold it.
 request NativeThreadNotificationsRequest | object, rejects unknown fields | Request to mute or unmute notifications for a chat.
 request NativeThreadNotificationsRequest.muted | boolean, required | True to mute the chat and false to turn its notifications back on.
 request NativeThreadPinRequest | object, rejects unknown fields | Request to pin or unpin a chat.
@@ -228,6 +352,7 @@ request OfficialProfileRequest.path | string, nullable | Absolute path on the da
 request PageQuery | object, rejects unknown fields | Paging and filter options for list routes.
 request PageQuery.blocked | boolean, nullable | Contact lists only: `true` lists only blocked friends, `false` only unblocked ones.
 request PageQuery.cursor | string, nullable | The `nextCursor` of the previous page, up to 8192 characters. Send it with the same query.
+request PageQuery.folded | boolean, nullable | Chat lists only: `true` lists only folded chats (in "Minimized Groups"), `false` only the others. A chat whose fold setting is unknown counts as unfolded.
 request PageQuery.kind | string, nullable | Only list chats of this kind: `direct`, `group` or `system`.
 request PageQuery.limit | integer, nullable, min 0, format uint | Items per page, from 1 to 200.
 request PageQuery.relation | string, nullable | Contact lists only: friend (default), non_contact, unknown, or all cached people.
@@ -426,9 +551,10 @@ response CustomSticker.original.byteLength | integer, required, nullable, min 0,
 response CustomSticker.original.contentType | string, required, nullable | MIME type of the cached bytes. Null until they are cached.
 response CustomSticker.original.contentUrl | string, required, nullable | Path on the daemon to fetch the cached bytes from. Null until the attachment is available.
 response CustomSticker.original.expiresAt | integer, required, nullable, min 0, format uint64 | When WeChat's copy expires, as Unix time in seconds. Null when WeChat gave no expiry.
+response CustomSticker.original.favoriteId | integer, nullable, min 0, format uint32 | ID of the favorite the attachment belongs to, when it belongs to a favorite item. Omitted for other attachments.
 response CustomSticker.original.filename | string, required, nullable | File name of the attachment, when it has one. Null otherwise.
 response CustomSticker.original.id | string, required | Attachment ID, used to fetch or request this copy.
-response CustomSticker.original.itemId | string, nullable | ID of the chat-history item the attachment belongs to, when the message is a forwarded chat history (see `chatHistory` on the message). Omitted for other attachments.
+response CustomSticker.original.itemId | string, nullable | ID of the chat-history item or favorite data item (`dataId`) the attachment belongs to. Omitted for other attachments.
 response CustomSticker.original.jobId | string, required, nullable | ID of the job downloading or sending this attachment. Null when there is none.
 response CustomSticker.original.kind | string, required, values image|file|video|voice|sticker | What kind of attachment this is.
 response CustomSticker.original.messageId | string, required, nullable | ID of the message the attachment belongs to. Null when it is not tied to a message.
@@ -461,9 +587,10 @@ response CustomStickerList.items[].original.byteLength | integer, required, null
 response CustomStickerList.items[].original.contentType | string, required, nullable | MIME type of the cached bytes. Null until they are cached.
 response CustomStickerList.items[].original.contentUrl | string, required, nullable | Path on the daemon to fetch the cached bytes from. Null until the attachment is available.
 response CustomStickerList.items[].original.expiresAt | integer, required, nullable, min 0, format uint64 | When WeChat's copy expires, as Unix time in seconds. Null when WeChat gave no expiry.
+response CustomStickerList.items[].original.favoriteId | integer, nullable, min 0, format uint32 | ID of the favorite the attachment belongs to, when it belongs to a favorite item. Omitted for other attachments.
 response CustomStickerList.items[].original.filename | string, required, nullable | File name of the attachment, when it has one. Null otherwise.
 response CustomStickerList.items[].original.id | string, required | Attachment ID, used to fetch or request this copy.
-response CustomStickerList.items[].original.itemId | string, nullable | ID of the chat-history item the attachment belongs to, when the message is a forwarded chat history (see `chatHistory` on the message). Omitted for other attachments.
+response CustomStickerList.items[].original.itemId | string, nullable | ID of the chat-history item or favorite data item (`dataId`) the attachment belongs to. Omitted for other attachments.
 response CustomStickerList.items[].original.jobId | string, required, nullable | ID of the job downloading or sending this attachment. Null when there is none.
 response CustomStickerList.items[].original.kind | string, required, values image|file|video|voice|sticker | What kind of attachment this is.
 response CustomStickerList.items[].original.messageId | string, required, nullable | ID of the message the attachment belongs to. Null when it is not tied to a message.
@@ -482,6 +609,17 @@ response CustomStickerList.items[].original.state | string, required | `pending`
 response CustomStickerList.items[].original.variant | string, required, values best|thumbnail|standard|original|normal|encoded | Which copy this is, as advertised by the message.
 response CustomStickerList.revision | string, required | Ordered-identity digest, returned as the HTTP entity tag.
 response Favorite | object | One favorite with the fields of its type.
+response Favorite.channels | object, required, nullable | Channels metadata, for a Channels favorite. Null otherwise.
+response Favorite.channels.author | string, required, nullable | Channels creator display name, when present.
+response Favorite.channels.description | string, required, nullable | Channels caption or description, when present.
+response Favorite.channels.durationSeconds | integer, required, nullable, min 0, format uint32 | Video duration in seconds, when known and positive.
+response Favorite.channels.hasCover | boolean, required | True when a cover image is available from `/favorites/{id}/channels/content?variant=thumb`.
+response Favorite.channels.height | integer, required, nullable, min 0, format uint32 | Cover or video height in pixels, when known and positive.
+response Favorite.channels.kind | string, required, values video|live | Whether this favorite is a Channels video/post or a live stream.
+response Favorite.channels.liveStatus | string, required, nullable, values live|ended|unknown | Live stream status (`live`, `ended`, or `unknown`) for live favorites; null otherwise.
+response Favorite.channels.objectId | string, required, nullable | Channels object ID as a decimal string, when present.
+response Favorite.channels.playable | boolean, required | True when the video can be streamed from `/favorites/{id}/channels/content`.
+response Favorite.channels.width | integer, required, nullable, min 0, format uint32 | Cover or video width in pixels, when known and positive.
 response Favorite.chatHistory | array of object, required, nullable | The messages, for a saved chat history. Null for other types.
 response Favorite.chatHistory[] | object | One message of a saved chat history.
 response Favorite.chatHistory[].description | string, required, nullable | The message text or description. Null when there is none.
@@ -491,9 +629,11 @@ response Favorite.chatHistory[].time | string, required, nullable | The time tex
 response Favorite.chatHistory[].type | string, required, values text|image|voice|video|link|location|music|file|sight|chat_history|mini_program|note|channels|other | What the message is.
 response Favorite.createdAt | integer, required, nullable, min 0, format uint32 | When the saved message or item was created, in Unix seconds. Null when unknown.
 response Favorite.dataItems | array of object, required | Attachments and entries, in saved order. Empty when there are none.
-response Favorite.dataItems[] | object | One attachment or entry inside a favorite. Its content is not downloaded.
+response Favorite.dataItems[] | object | One attachment or entry inside a favorite. Use the item's media routes to list and download its copies.
+response Favorite.dataItems[].dataId | string, required, nullable | WeChat's identifier for this entry (`dataid`). Pass it in an `existing` block when editing a note to keep the attachment, or to the item's media routes to list and download its copies. Null when the entry has none.
 response Favorite.dataItems[].description | string, required, nullable | Description or text. Null when there is none.
 response Favorite.dataItems[].format | string, required, nullable | File format, such as `pdf`. Null when there is none.
+response Favorite.dataItems[].htmlId | string, required, nullable | HTML placeholder identifier (`htmlid`), such as `WeNoteHtmlFile` for a note body or `WeNote_1` for an inline attachment in a note. Null when the entry has none.
 response Favorite.dataItems[].size | integer, required, nullable, min 0, format uint64 | Size in bytes. Null when unknown.
 response Favorite.dataItems[].title | string, required, nullable | Title, such as a file name. Null when there is none.
 response Favorite.dataItems[].type | string, required, values text|image|voice|video|link|location|music|file|sight|chat_history|mini_program|note|channels|other | What the entry is.
@@ -524,6 +664,17 @@ response Favorite.typeCode | integer, required, format int32 | WeChat's number f
 response Favorite.updatedAt | integer, required, min 0, format uint32 | When the favorite last changed, in Unix seconds.
 response FavoriteAdd | object | The outcome of adding a chat message to Favorites.
 response FavoriteAdd.favorite | object, required, nullable | The favorite, as `GET /favorites/{id}` returns it. Null when it has no ID yet.
+response FavoriteAdd.favorite.channels | object, required, nullable | Channels metadata, for a Channels favorite. Null otherwise.
+response FavoriteAdd.favorite.channels.author | string, required, nullable | Channels creator display name, when present.
+response FavoriteAdd.favorite.channels.description | string, required, nullable | Channels caption or description, when present.
+response FavoriteAdd.favorite.channels.durationSeconds | integer, required, nullable, min 0, format uint32 | Video duration in seconds, when known and positive.
+response FavoriteAdd.favorite.channels.hasCover | boolean, required | True when a cover image is available from `/favorites/{id}/channels/content?variant=thumb`.
+response FavoriteAdd.favorite.channels.height | integer, required, nullable, min 0, format uint32 | Cover or video height in pixels, when known and positive.
+response FavoriteAdd.favorite.channels.kind | string, required, values video|live | Whether this favorite is a Channels video/post or a live stream.
+response FavoriteAdd.favorite.channels.liveStatus | string, required, nullable, values live|ended|unknown | Live stream status (`live`, `ended`, or `unknown`) for live favorites; null otherwise.
+response FavoriteAdd.favorite.channels.objectId | string, required, nullable | Channels object ID as a decimal string, when present.
+response FavoriteAdd.favorite.channels.playable | boolean, required | True when the video can be streamed from `/favorites/{id}/channels/content`.
+response FavoriteAdd.favorite.channels.width | integer, required, nullable, min 0, format uint32 | Cover or video width in pixels, when known and positive.
 response FavoriteAdd.favorite.chatHistory | array of object, required, nullable | The messages, for a saved chat history. Null for other types.
 response FavoriteAdd.favorite.chatHistory[] | object | One message of a saved chat history.
 response FavoriteAdd.favorite.chatHistory[].description | string, required, nullable | The message text or description. Null when there is none.
@@ -533,9 +684,11 @@ response FavoriteAdd.favorite.chatHistory[].time | string, required, nullable | 
 response FavoriteAdd.favorite.chatHistory[].type | string, required, values text|image|voice|video|link|location|music|file|sight|chat_history|mini_program|note|channels|other | What the message is.
 response FavoriteAdd.favorite.createdAt | integer, required, nullable, min 0, format uint32 | When the saved message or item was created, in Unix seconds. Null when unknown.
 response FavoriteAdd.favorite.dataItems | array of object, required | Attachments and entries, in saved order. Empty when there are none.
-response FavoriteAdd.favorite.dataItems[] | object | One attachment or entry inside a favorite. Its content is not downloaded.
+response FavoriteAdd.favorite.dataItems[] | object | One attachment or entry inside a favorite. Use the item's media routes to list and download its copies.
+response FavoriteAdd.favorite.dataItems[].dataId | string, required, nullable | WeChat's identifier for this entry (`dataid`). Pass it in an `existing` block when editing a note to keep the attachment, or to the item's media routes to list and download its copies. Null when the entry has none.
 response FavoriteAdd.favorite.dataItems[].description | string, required, nullable | Description or text. Null when there is none.
 response FavoriteAdd.favorite.dataItems[].format | string, required, nullable | File format, such as `pdf`. Null when there is none.
+response FavoriteAdd.favorite.dataItems[].htmlId | string, required, nullable | HTML placeholder identifier (`htmlid`), such as `WeNoteHtmlFile` for a note body or `WeNote_1` for an inline attachment in a note. Null when the entry has none.
 response FavoriteAdd.favorite.dataItems[].size | integer, required, nullable, min 0, format uint64 | Size in bytes. Null when unknown.
 response FavoriteAdd.favorite.dataItems[].title | string, required, nullable | Title, such as a file name. Null when there is none.
 response FavoriteAdd.favorite.dataItems[].type | string, required, values text|image|voice|video|link|location|music|file|sight|chat_history|mini_program|note|channels|other | What the entry is.
@@ -565,7 +718,7 @@ response FavoriteAdd.favorite.type | string, required, values text|image|voice|v
 response FavoriteAdd.favorite.typeCode | integer, required, format int32 | WeChat's number for the type, also for types this build does not name.
 response FavoriteAdd.favorite.updatedAt | integer, required, min 0, format uint32 | When the favorite last changed, in Unix seconds.
 response FavoriteAdd.id | integer, required, nullable, min 0, format uint32 | Favorite ID. Null when WeChat has not reported one.
-response FavoriteAdd.outcome | string, required, values applied|refused|unconfirmed | `applied` when WeChat added the message, or moved the time of the favorite that already holds it, as adding a message again in WeChat does. `refused` when WeChat refused; `serviceCode` gives its result. `unconfirmed` when WeChat's answer was lost and the sync that followed did not show the favorite: adding the message again sends the same request with the same client ID, unless the favorite has arrived by then.
+response FavoriteAdd.outcome | string, required, values applied|refused|unconfirmed | `applied` when WeChat added the message, or moved the time of the favorite that already holds it, as adding a message again in WeChat does. `refused` when WeChat refused; `serviceCode` gives its result. `unconfirmed` when WeChat's answer was lost and the sync that followed did not show the favorite: adding the message again sends the same request with the same client ID, unless the favorite has arrived by then. A note is different: adding the same text again makes another note.
 response FavoriteAdd.profileError | string, required, nullable | Why the profile could not be updated after WeChat answered; null when it was. The next sync updates it.
 response FavoriteAdd.serviceCode | integer, required, nullable, format int32 | WeChat's result code when it refused; null otherwise.
 response FavoriteChange | object | The outcome of deleting a favorite, or renaming or deleting a tag.
@@ -596,6 +749,12 @@ response FavoriteList.nextCursor | string, required, nullable | Cursor of the ne
 response FavoriteList.usage | object, required, nullable | Storage usage, once WeChat has reported it since the daemon started. Null before that.
 response FavoriteList.usage.totalBytes | integer, required, min 0, format uint64 | Bytes available in total.
 response FavoriteList.usage.usedBytes | integer, required, min 0, format uint64 | Bytes in use.
+response FavoriteNoteChange | object | The outcome of editing a favorite note's text.
+response FavoriteNoteChange.conflictCopyId | integer, required, nullable, min 0, format uint32 | Server ID of the conflict-copy note when `outcome` is `conflict_copy`; null otherwise.
+response FavoriteNoteChange.id | integer, required, min 0, format uint32 | ID of the edited note.
+response FavoriteNoteChange.outcome | string, required, values applied|conflict_copy|refused|unconfirmed | What happened.
+response FavoriteNoteChange.profileError | string, required, nullable | Why the profile could not be updated after WeChat answered; null when it was, or when nothing needed storing. The next sync updates it.
+response FavoriteNoteChange.serviceCode | integer, required, nullable, format int32 | WeChat's result code when it refused the edit or the conflict copy; null otherwise.
 response FavoriteTags | object | Every Favorites tag, in WeChat's order.
 response FavoriteTags.tags | array of object, required | The tags.
 response FavoriteTags.tags[] | object | A Favorites tag.
@@ -621,9 +780,10 @@ response MediaAsset.byteLength | integer, required, nullable, min 0, format uint
 response MediaAsset.contentType | string, required, nullable | MIME type of the cached bytes. Null until they are cached.
 response MediaAsset.contentUrl | string, required, nullable | Path on the daemon to fetch the cached bytes from. Null until the attachment is available.
 response MediaAsset.expiresAt | integer, required, nullable, min 0, format uint64 | When WeChat's copy expires, as Unix time in seconds. Null when WeChat gave no expiry.
+response MediaAsset.favoriteId | integer, nullable, min 0, format uint32 | ID of the favorite the attachment belongs to, when it belongs to a favorite item. Omitted for other attachments.
 response MediaAsset.filename | string, required, nullable | File name of the attachment, when it has one. Null otherwise.
 response MediaAsset.id | string, required | Attachment ID, used to fetch or request this copy.
-response MediaAsset.itemId | string, nullable | ID of the chat-history item the attachment belongs to, when the message is a forwarded chat history (see `chatHistory` on the message). Omitted for other attachments.
+response MediaAsset.itemId | string, nullable | ID of the chat-history item or favorite data item (`dataId`) the attachment belongs to. Omitted for other attachments.
 response MediaAsset.jobId | string, required, nullable | ID of the job downloading or sending this attachment. Null when there is none.
 response MediaAsset.kind | string, required, values image|file|video|voice|sticker | What kind of attachment this is.
 response MediaAsset.messageId | string, required, nullable | ID of the message the attachment belongs to. Null when it is not tied to a message.
@@ -780,6 +940,7 @@ response Moment.location.name | string, required, nullable | Place name.
 response Moment.media | array of object, required | Photos or the video, in post order. Their content is at `/moments/{id}/media/{index}/content`.
 response Moment.media[] | object | One photo or video of a post.
 response Moment.media[].durationSeconds | number, required, nullable, format double | Video length in seconds, when advertised.
+response Moment.media[].full | boolean, required | Whether the full photo or video is offered. False for a share card's media, which the official client shows only as its thumbnail: ask for the thumbnail, as the full file answers `moment_media_full_not_offered`. A share card with no thumbnail address falls back to its full address, which the image server may refuse.
 response Moment.media[].height | integer, required, nullable, min 0, format uint32 | Height in pixels, when advertised.
 response Moment.media[].index | integer, required, min 0, format uint32 | Position in the post, used in the content route.
 response Moment.media[].kind | string, required, values image|video | Photo or video.
@@ -791,6 +952,7 @@ response Moment.share.audioUrl | string, nullable | A song's audio address, http
 response Moment.share.coverUrl | string, nullable | A cover image address given by the card itself, http or https. Photos stored with the post are served by the media route instead.
 response Moment.share.itemId | string, nullable | The shared item's ID: a Ting item or category ID, or a Channels live stream ID.
 response Moment.share.kind | string, required, values link|article|channels|music|ting_listen|ting_category|channels_live|mini_program|lite_app|note | What is shared.
+response Moment.share.liveStatus | string, nullable, values live|ended|unknown | Live-stream status carried on a Channels live share card, when stored.
 response Moment.share.lowAudioUrl | string, nullable | A song's low-bandwidth audio address, http or https.
 response Moment.share.source | string, required, nullable | The account or Channels author it comes from, when given.
 response Moment.share.subtitle | string, nullable | A second line: a song's singer, or the shared item's description.
@@ -845,6 +1007,11 @@ response MomentNoticePage.items[].replyTo.user | string, required, nullable | It
 response MomentNoticePage.items[].text | string, required | Comment text; empty for a like.
 response MomentNoticePage.items[].unread | boolean, required | Whether it is unread. Notices of a muted post arrive read.
 response MomentNoticePage.next | string, required, nullable | The `before` value for the next page, or null at the end.
+response MomentNoticesRead | object | Result of marking stored Moments notices read (`POST /v1/accounts/{a}/moment-notices/read`).
+response MomentNoticesRead.remoteSync | string, required, values not_needed|accepted|rejected|failed | Whether other devices were notified via `MomentsUnreadMsgStatus`.
+response MomentNoticesRead.serviceCode | integer, required, nullable, format int32 | WeChat's `BaseResponse` status code when the notification received a service reply, or null otherwise.
+response MomentNoticesRead.upTo | integer, required, nullable, min 0, format uint32 | Highest notice creation time in the profile, in Unix seconds, or null when no notice with a positive timestamp is stored.
+response MomentNoticesRead.updated | integer, required, min 0, format uint | How many stored unread notices were marked read in the profile.
 response MomentPage | object | A page of the feed or an album, newest first.
 response MomentPage.items | array of object, required | Posts, newest first.
 response MomentPage.items[] | object | A Moments post.
@@ -885,6 +1052,7 @@ response MomentPage.items[].location.name | string, required, nullable | Place n
 response MomentPage.items[].media | array of object, required | Photos or the video, in post order. Their content is at `/moments/{id}/media/{index}/content`.
 response MomentPage.items[].media[] | object | One photo or video of a post.
 response MomentPage.items[].media[].durationSeconds | number, required, nullable, format double | Video length in seconds, when advertised.
+response MomentPage.items[].media[].full | boolean, required | Whether the full photo or video is offered. False for a share card's media, which the official client shows only as its thumbnail: ask for the thumbnail, as the full file answers `moment_media_full_not_offered`. A share card with no thumbnail address falls back to its full address, which the image server may refuse.
 response MomentPage.items[].media[].height | integer, required, nullable, min 0, format uint32 | Height in pixels, when advertised.
 response MomentPage.items[].media[].index | integer, required, min 0, format uint32 | Position in the post, used in the content route.
 response MomentPage.items[].media[].kind | string, required, values image|video | Photo or video.
@@ -896,6 +1064,7 @@ response MomentPage.items[].share.audioUrl | string, nullable | A song's audio a
 response MomentPage.items[].share.coverUrl | string, nullable | A cover image address given by the card itself, http or https. Photos stored with the post are served by the media route instead.
 response MomentPage.items[].share.itemId | string, nullable | The shared item's ID: a Ting item or category ID, or a Channels live stream ID.
 response MomentPage.items[].share.kind | string, required, values link|article|channels|music|ting_listen|ting_category|channels_live|mini_program|lite_app|note | What is shared.
+response MomentPage.items[].share.liveStatus | string, nullable, values live|ended|unknown | Live-stream status carried on a Channels live share card, when stored.
 response MomentPage.items[].share.lowAudioUrl | string, nullable | A song's low-bandwidth audio address, http or https.
 response MomentPage.items[].share.source | string, required, nullable | The account or Channels author it comes from, when given.
 response MomentPage.items[].share.subtitle | string, nullable | A second line: a song's singer, or the shared item's description.
@@ -1144,8 +1313,8 @@ response NativeContactSearch.source | string, required | `wecom` for a WeCom (`@
 response NativeEvent | object | An entry in the account's event log, which keeps only about the most recent 10,000 events.
 response NativeEvent.createdAt | string, required | When the event was recorded, as an RFC 3339 time.
 response NativeEvent.cursor | string, required | Position of the event in the log, a decimal number written as a string that only increases. Pass the last one you handled as `after` to resume.
-response NativeEvent.data | any, required | Details of the event. The fields depend on `kind`; for example `message.committed` carries `messageId` and `threadId`.
-response NativeEvent.kind | string, required | Kind of event, such as `message.committed`, `message.updated`, `thread.updated`, `group.updated`, `operation.updated` or `send.updated`.
+response NativeEvent.data | any, required | Details of the event. The fields depend on `kind`: `interfaces/http/events.txt` lists them for each consumer kind, and `NativeEventOf` types them in TypeScript.
+response NativeEvent.kind | string, required | Kind of event, such as `message.committed`, `message.updated`, `thread.updated`, `group.updated`, `operation.updated` or `send.updated`. `interfaces/http/events.txt` lists every kind; a kind not listed there may appear in a newer daemon.
 response NativeGroup | object | A group chat saved in the account's profile.
 response NativeGroup.administratorIds | array of string, required, nullable | IDs of the group's administrators. The owner is not listed unless WeChat lists them too, and the field is null when the saved data cannot say.
 response NativeGroup.announcement | string, required, nullable | Text of the group's current announcement. Null when there is none.
@@ -1355,9 +1524,10 @@ response NativeMediaAssets.items[].byteLength | integer, required, nullable, min
 response NativeMediaAssets.items[].contentType | string, required, nullable | MIME type of the cached bytes. Null until they are cached.
 response NativeMediaAssets.items[].contentUrl | string, required, nullable | Path on the daemon to fetch the cached bytes from. Null until the attachment is available.
 response NativeMediaAssets.items[].expiresAt | integer, required, nullable, min 0, format uint64 | When WeChat's copy expires, as Unix time in seconds. Null when WeChat gave no expiry.
+response NativeMediaAssets.items[].favoriteId | integer, nullable, min 0, format uint32 | ID of the favorite the attachment belongs to, when it belongs to a favorite item. Omitted for other attachments.
 response NativeMediaAssets.items[].filename | string, required, nullable | File name of the attachment, when it has one. Null otherwise.
 response NativeMediaAssets.items[].id | string, required | Attachment ID, used to fetch or request this copy.
-response NativeMediaAssets.items[].itemId | string, nullable | ID of the chat-history item the attachment belongs to, when the message is a forwarded chat history (see `chatHistory` on the message). Omitted for other attachments.
+response NativeMediaAssets.items[].itemId | string, nullable | ID of the chat-history item or favorite data item (`dataId`) the attachment belongs to. Omitted for other attachments.
 response NativeMediaAssets.items[].jobId | string, required, nullable | ID of the job downloading or sending this attachment. Null when there is none.
 response NativeMediaAssets.items[].kind | string, required, values image|file|video|voice|sticker | What kind of attachment this is.
 response NativeMediaAssets.items[].messageId | string, required, nullable | ID of the message the attachment belongs to. Null when it is not tied to a message.
@@ -1388,9 +1558,10 @@ response NativeMediaBatch.items[].assets[].byteLength | integer, required, nulla
 response NativeMediaBatch.items[].assets[].contentType | string, required, nullable | MIME type of the cached bytes. Null until they are cached.
 response NativeMediaBatch.items[].assets[].contentUrl | string, required, nullable | Path on the daemon to fetch the cached bytes from. Null until the attachment is available.
 response NativeMediaBatch.items[].assets[].expiresAt | integer, required, nullable, min 0, format uint64 | When WeChat's copy expires, as Unix time in seconds. Null when WeChat gave no expiry.
+response NativeMediaBatch.items[].assets[].favoriteId | integer, nullable, min 0, format uint32 | ID of the favorite the attachment belongs to, when it belongs to a favorite item. Omitted for other attachments.
 response NativeMediaBatch.items[].assets[].filename | string, required, nullable | File name of the attachment, when it has one. Null otherwise.
 response NativeMediaBatch.items[].assets[].id | string, required | Attachment ID, used to fetch or request this copy.
-response NativeMediaBatch.items[].assets[].itemId | string, nullable | ID of the chat-history item the attachment belongs to, when the message is a forwarded chat history (see `chatHistory` on the message). Omitted for other attachments.
+response NativeMediaBatch.items[].assets[].itemId | string, nullable | ID of the chat-history item or favorite data item (`dataId`) the attachment belongs to. Omitted for other attachments.
 response NativeMediaBatch.items[].assets[].jobId | string, required, nullable | ID of the job downloading or sending this attachment. Null when there is none.
 response NativeMediaBatch.items[].assets[].kind | string, required, values image|file|video|voice|sticker | What kind of attachment this is.
 response NativeMediaBatch.items[].assets[].messageId | string, required, nullable | ID of the message the attachment belongs to. Null when it is not tied to a message.
@@ -1409,6 +1580,10 @@ response NativeMediaBatch.items[].assets[].state | string, required | `pending` 
 response NativeMediaBatch.items[].assets[].variant | string, required, values best|thumbnail|standard|original|normal|encoded | Which copy this is, as advertised by the message.
 response NativeMediaBatch.items[].error | string, required, nullable | Error code when this message's attachments could not be listed, otherwise null.
 response NativeMediaBatch.items[].messageId | string, required | ID of the message that was looked up.
+response NativeMediaTicket | object | Short-lived, multi-use stream ticket bound to one media asset or Moments item.
+response NativeMediaTicket.expiresAt | string, required | RFC 3339 UTC timestamp when this ticket expires.
+response NativeMediaTicket.ticket | string, required | 64-character lowercase hexadecimal ticket passed in `?ticket=`.
+response NativeMediaTicket.url | string, required | Relative content URL path including `?ticket=<ticket>` and variant or representation.
 response NativeMessage | object | A saved message as read from the account's profile. It carries only readable fields and never raw message XML.
 response NativeMessage.accountId | string, required | ID of the account the message belongs to.
 response NativeMessage.appMessageType | integer, required, nullable, format int32 | For app messages (type 49), the app subtype, such as 5 link, 6 file, 8 shared sticker, 19 forwarded chat and 57 quote reply. Null for other messages.
@@ -1947,6 +2122,7 @@ response NativeThread.classification.openIm.wordings[] | object | A label in one
 response NativeThread.classification.openIm.wordings[].languageId | integer, required, format int32 | The language of the text, as the number WeChat stores. Choose the language to show in your app.
 response NativeThread.classification.openIm.wordings[].text | string, required | The label text.
 response NativeThread.displayName | string, required, nullable | Name shown for the chat: your remark if set, else the contact's nickname or the group's name, else the ID.
+response NativeThread.folded | boolean, required, nullable | Saved fold setting: true when the chat is folded into "Minimized Groups" and false when it is not. Null means the profile cannot establish it.
 response NativeThread.history | any, required | How complete the saved history is. It currently always reports partial coverage and no local message count.
 response NativeThread.id | string, required | Chat ID. For a direct chat it is the contact's username, and for a group it ends with `@chatroom`.
 response NativeThread.kind | string, required | `direct` for a one-to-one chat, `group` for a group, and `system` for a built-in chat such as File Transfer.
@@ -2065,6 +2241,7 @@ response NativeThreadPage.items[]<NativeThread>.classification.openIm.wordings[]
 response NativeThreadPage.items[]<NativeThread>.classification.openIm.wordings[].languageId | integer, required, format int32 | The language of the text, as the number WeChat stores. Choose the language to show in your app.
 response NativeThreadPage.items[]<NativeThread>.classification.openIm.wordings[].text | string, required | The label text.
 response NativeThreadPage.items[]<NativeThread>.displayName | string, required, nullable | Name shown for the chat: your remark if set, else the contact's nickname or the group's name, else the ID.
+response NativeThreadPage.items[]<NativeThread>.folded | boolean, required, nullable | Saved fold setting: true when the chat is folded into "Minimized Groups" and false when it is not. Null means the profile cannot establish it.
 response NativeThreadPage.items[]<NativeThread>.history | any, required | How complete the saved history is. It currently always reports partial coverage and no local message count.
 response NativeThreadPage.items[]<NativeThread>.id | string, required | Chat ID. For a direct chat it is the contact's username, and for a group it ends with `@chatroom`.
 response NativeThreadPage.items[]<NativeThread>.kind | string, required | `direct` for a one-to-one chat, `group` for a group, and `system` for a built-in chat such as File Transfer.
@@ -2413,9 +2590,10 @@ response StickerPack.cover.byteLength | integer, required, nullable, min 0, form
 response StickerPack.cover.contentType | string, required, nullable | MIME type of the cached bytes. Null until they are cached.
 response StickerPack.cover.contentUrl | string, required, nullable | Path on the daemon to fetch the cached bytes from. Null until the attachment is available.
 response StickerPack.cover.expiresAt | integer, required, nullable, min 0, format uint64 | When WeChat's copy expires, as Unix time in seconds. Null when WeChat gave no expiry.
+response StickerPack.cover.favoriteId | integer, nullable, min 0, format uint32 | ID of the favorite the attachment belongs to, when it belongs to a favorite item. Omitted for other attachments.
 response StickerPack.cover.filename | string, required, nullable | File name of the attachment, when it has one. Null otherwise.
 response StickerPack.cover.id | string, required | Attachment ID, used to fetch or request this copy.
-response StickerPack.cover.itemId | string, nullable | ID of the chat-history item the attachment belongs to, when the message is a forwarded chat history (see `chatHistory` on the message). Omitted for other attachments.
+response StickerPack.cover.itemId | string, nullable | ID of the chat-history item or favorite data item (`dataId`) the attachment belongs to. Omitted for other attachments.
 response StickerPack.cover.jobId | string, required, nullable | ID of the job downloading or sending this attachment. Null when there is none.
 response StickerPack.cover.kind | string, required, values image|file|video|voice|sticker | What kind of attachment this is.
 response StickerPack.cover.messageId | string, required, nullable | ID of the message the attachment belongs to. Null when it is not tied to a message.
@@ -2444,9 +2622,10 @@ response StickerPack.icon.byteLength | integer, required, nullable, min 0, forma
 response StickerPack.icon.contentType | string, required, nullable | MIME type of the cached bytes. Null until they are cached.
 response StickerPack.icon.contentUrl | string, required, nullable | Path on the daemon to fetch the cached bytes from. Null until the attachment is available.
 response StickerPack.icon.expiresAt | integer, required, nullable, min 0, format uint64 | When WeChat's copy expires, as Unix time in seconds. Null when WeChat gave no expiry.
+response StickerPack.icon.favoriteId | integer, nullable, min 0, format uint32 | ID of the favorite the attachment belongs to, when it belongs to a favorite item. Omitted for other attachments.
 response StickerPack.icon.filename | string, required, nullable | File name of the attachment, when it has one. Null otherwise.
 response StickerPack.icon.id | string, required | Attachment ID, used to fetch or request this copy.
-response StickerPack.icon.itemId | string, nullable | ID of the chat-history item the attachment belongs to, when the message is a forwarded chat history (see `chatHistory` on the message). Omitted for other attachments.
+response StickerPack.icon.itemId | string, nullable | ID of the chat-history item or favorite data item (`dataId`) the attachment belongs to. Omitted for other attachments.
 response StickerPack.icon.jobId | string, required, nullable | ID of the job downloading or sending this attachment. Null when there is none.
 response StickerPack.icon.kind | string, required, values image|file|video|voice|sticker | What kind of attachment this is.
 response StickerPack.icon.messageId | string, required, nullable | ID of the message the attachment belongs to. Null when it is not tied to a message.
@@ -2482,9 +2661,10 @@ response StickerPackList.items[].cover.byteLength | integer, required, nullable,
 response StickerPackList.items[].cover.contentType | string, required, nullable | MIME type of the cached bytes. Null until they are cached.
 response StickerPackList.items[].cover.contentUrl | string, required, nullable | Path on the daemon to fetch the cached bytes from. Null until the attachment is available.
 response StickerPackList.items[].cover.expiresAt | integer, required, nullable, min 0, format uint64 | When WeChat's copy expires, as Unix time in seconds. Null when WeChat gave no expiry.
+response StickerPackList.items[].cover.favoriteId | integer, nullable, min 0, format uint32 | ID of the favorite the attachment belongs to, when it belongs to a favorite item. Omitted for other attachments.
 response StickerPackList.items[].cover.filename | string, required, nullable | File name of the attachment, when it has one. Null otherwise.
 response StickerPackList.items[].cover.id | string, required | Attachment ID, used to fetch or request this copy.
-response StickerPackList.items[].cover.itemId | string, nullable | ID of the chat-history item the attachment belongs to, when the message is a forwarded chat history (see `chatHistory` on the message). Omitted for other attachments.
+response StickerPackList.items[].cover.itemId | string, nullable | ID of the chat-history item or favorite data item (`dataId`) the attachment belongs to. Omitted for other attachments.
 response StickerPackList.items[].cover.jobId | string, required, nullable | ID of the job downloading or sending this attachment. Null when there is none.
 response StickerPackList.items[].cover.kind | string, required, values image|file|video|voice|sticker | What kind of attachment this is.
 response StickerPackList.items[].cover.messageId | string, required, nullable | ID of the message the attachment belongs to. Null when it is not tied to a message.
@@ -2513,9 +2693,10 @@ response StickerPackList.items[].icon.byteLength | integer, required, nullable, 
 response StickerPackList.items[].icon.contentType | string, required, nullable | MIME type of the cached bytes. Null until they are cached.
 response StickerPackList.items[].icon.contentUrl | string, required, nullable | Path on the daemon to fetch the cached bytes from. Null until the attachment is available.
 response StickerPackList.items[].icon.expiresAt | integer, required, nullable, min 0, format uint64 | When WeChat's copy expires, as Unix time in seconds. Null when WeChat gave no expiry.
+response StickerPackList.items[].icon.favoriteId | integer, nullable, min 0, format uint32 | ID of the favorite the attachment belongs to, when it belongs to a favorite item. Omitted for other attachments.
 response StickerPackList.items[].icon.filename | string, required, nullable | File name of the attachment, when it has one. Null otherwise.
 response StickerPackList.items[].icon.id | string, required | Attachment ID, used to fetch or request this copy.
-response StickerPackList.items[].icon.itemId | string, nullable | ID of the chat-history item the attachment belongs to, when the message is a forwarded chat history (see `chatHistory` on the message). Omitted for other attachments.
+response StickerPackList.items[].icon.itemId | string, nullable | ID of the chat-history item or favorite data item (`dataId`) the attachment belongs to. Omitted for other attachments.
 response StickerPackList.items[].icon.jobId | string, required, nullable | ID of the job downloading or sending this attachment. Null when there is none.
 response StickerPackList.items[].icon.kind | string, required, values image|file|video|voice|sticker | What kind of attachment this is.
 response StickerPackList.items[].icon.messageId | string, required, nullable | ID of the message the attachment belongs to. Null when it is not tied to a message.
@@ -2552,9 +2733,10 @@ response StickerPackSticker.original.byteLength | integer, required, nullable, m
 response StickerPackSticker.original.contentType | string, required, nullable | MIME type of the cached bytes. Null until they are cached.
 response StickerPackSticker.original.contentUrl | string, required, nullable | Path on the daemon to fetch the cached bytes from. Null until the attachment is available.
 response StickerPackSticker.original.expiresAt | integer, required, nullable, min 0, format uint64 | When WeChat's copy expires, as Unix time in seconds. Null when WeChat gave no expiry.
+response StickerPackSticker.original.favoriteId | integer, nullable, min 0, format uint32 | ID of the favorite the attachment belongs to, when it belongs to a favorite item. Omitted for other attachments.
 response StickerPackSticker.original.filename | string, required, nullable | File name of the attachment, when it has one. Null otherwise.
 response StickerPackSticker.original.id | string, required | Attachment ID, used to fetch or request this copy.
-response StickerPackSticker.original.itemId | string, nullable | ID of the chat-history item the attachment belongs to, when the message is a forwarded chat history (see `chatHistory` on the message). Omitted for other attachments.
+response StickerPackSticker.original.itemId | string, nullable | ID of the chat-history item or favorite data item (`dataId`) the attachment belongs to. Omitted for other attachments.
 response StickerPackSticker.original.jobId | string, required, nullable | ID of the job downloading or sending this attachment. Null when there is none.
 response StickerPackSticker.original.kind | string, required, values image|file|video|voice|sticker | What kind of attachment this is.
 response StickerPackSticker.original.messageId | string, required, nullable | ID of the message the attachment belongs to. Null when it is not tied to a message.
@@ -2582,9 +2764,10 @@ response StickerPackSticker.thumbnail.byteLength | integer, required, nullable, 
 response StickerPackSticker.thumbnail.contentType | string, required, nullable | MIME type of the cached bytes. Null until they are cached.
 response StickerPackSticker.thumbnail.contentUrl | string, required, nullable | Path on the daemon to fetch the cached bytes from. Null until the attachment is available.
 response StickerPackSticker.thumbnail.expiresAt | integer, required, nullable, min 0, format uint64 | When WeChat's copy expires, as Unix time in seconds. Null when WeChat gave no expiry.
+response StickerPackSticker.thumbnail.favoriteId | integer, nullable, min 0, format uint32 | ID of the favorite the attachment belongs to, when it belongs to a favorite item. Omitted for other attachments.
 response StickerPackSticker.thumbnail.filename | string, required, nullable | File name of the attachment, when it has one. Null otherwise.
 response StickerPackSticker.thumbnail.id | string, required | Attachment ID, used to fetch or request this copy.
-response StickerPackSticker.thumbnail.itemId | string, nullable | ID of the chat-history item the attachment belongs to, when the message is a forwarded chat history (see `chatHistory` on the message). Omitted for other attachments.
+response StickerPackSticker.thumbnail.itemId | string, nullable | ID of the chat-history item or favorite data item (`dataId`) the attachment belongs to. Omitted for other attachments.
 response StickerPackSticker.thumbnail.jobId | string, required, nullable | ID of the job downloading or sending this attachment. Null when there is none.
 response StickerPackSticker.thumbnail.kind | string, required, values image|file|video|voice|sticker | What kind of attachment this is.
 response StickerPackSticker.thumbnail.messageId | string, required, nullable | ID of the message the attachment belongs to. Null when it is not tied to a message.
@@ -2618,9 +2801,10 @@ response StickerPackStickers.items[].original.byteLength | integer, required, nu
 response StickerPackStickers.items[].original.contentType | string, required, nullable | MIME type of the cached bytes. Null until they are cached.
 response StickerPackStickers.items[].original.contentUrl | string, required, nullable | Path on the daemon to fetch the cached bytes from. Null until the attachment is available.
 response StickerPackStickers.items[].original.expiresAt | integer, required, nullable, min 0, format uint64 | When WeChat's copy expires, as Unix time in seconds. Null when WeChat gave no expiry.
+response StickerPackStickers.items[].original.favoriteId | integer, nullable, min 0, format uint32 | ID of the favorite the attachment belongs to, when it belongs to a favorite item. Omitted for other attachments.
 response StickerPackStickers.items[].original.filename | string, required, nullable | File name of the attachment, when it has one. Null otherwise.
 response StickerPackStickers.items[].original.id | string, required | Attachment ID, used to fetch or request this copy.
-response StickerPackStickers.items[].original.itemId | string, nullable | ID of the chat-history item the attachment belongs to, when the message is a forwarded chat history (see `chatHistory` on the message). Omitted for other attachments.
+response StickerPackStickers.items[].original.itemId | string, nullable | ID of the chat-history item or favorite data item (`dataId`) the attachment belongs to. Omitted for other attachments.
 response StickerPackStickers.items[].original.jobId | string, required, nullable | ID of the job downloading or sending this attachment. Null when there is none.
 response StickerPackStickers.items[].original.kind | string, required, values image|file|video|voice|sticker | What kind of attachment this is.
 response StickerPackStickers.items[].original.messageId | string, required, nullable | ID of the message the attachment belongs to. Null when it is not tied to a message.
@@ -2648,9 +2832,10 @@ response StickerPackStickers.items[].thumbnail.byteLength | integer, required, n
 response StickerPackStickers.items[].thumbnail.contentType | string, required, nullable | MIME type of the cached bytes. Null until they are cached.
 response StickerPackStickers.items[].thumbnail.contentUrl | string, required, nullable | Path on the daemon to fetch the cached bytes from. Null until the attachment is available.
 response StickerPackStickers.items[].thumbnail.expiresAt | integer, required, nullable, min 0, format uint64 | When WeChat's copy expires, as Unix time in seconds. Null when WeChat gave no expiry.
+response StickerPackStickers.items[].thumbnail.favoriteId | integer, nullable, min 0, format uint32 | ID of the favorite the attachment belongs to, when it belongs to a favorite item. Omitted for other attachments.
 response StickerPackStickers.items[].thumbnail.filename | string, required, nullable | File name of the attachment, when it has one. Null otherwise.
 response StickerPackStickers.items[].thumbnail.id | string, required | Attachment ID, used to fetch or request this copy.
-response StickerPackStickers.items[].thumbnail.itemId | string, nullable | ID of the chat-history item the attachment belongs to, when the message is a forwarded chat history (see `chatHistory` on the message). Omitted for other attachments.
+response StickerPackStickers.items[].thumbnail.itemId | string, nullable | ID of the chat-history item or favorite data item (`dataId`) the attachment belongs to. Omitted for other attachments.
 response StickerPackStickers.items[].thumbnail.jobId | string, required, nullable | ID of the job downloading or sending this attachment. Null when there is none.
 response StickerPackStickers.items[].thumbnail.kind | string, required, values image|file|video|voice|sticker | What kind of attachment this is.
 response StickerPackStickers.items[].thumbnail.messageId | string, required, nullable | ID of the message the attachment belongs to. Null when it is not tied to a message.
@@ -2686,7 +2871,7 @@ response StorageUsage.runtimeFamilies[] | object | Row count and stored bytes of
 response StorageUsage.runtimeFamilies[].bytes | integer, required, format int64 | Stored payload bytes across those rows.
 response StorageUsage.runtimeFamilies[].name | string, required | Table name or runtime key family prefix.
 response StorageUsage.runtimeFamilies[].rows | integer, required, format int64 | Number of stored rows in this table or family.
-response StorageUsage.skippedControls | array of object, required | Commands this build couldn't apply and skipped as handled, by form. The labels are kept for good, like the commands' raw bytes, so a later version can find and apply them.
+response StorageUsage.skippedControls | array of object, required | Commands this build couldn't apply and skipped as handled, by form. Retained samples are capped at the 32 newest per command form, 512 total, and 30 days (owner decision 2026-12-10).
 response StorageUsage.skippedControls[] | object | Commands of one form that were skipped as handled because this build can't apply them. Labels only: never a peer's identity or the command's contents.
 response StorageUsage.skippedControls[].batches | integer, required, format int64 | Number of distinct sync batches containing this skipped form.
 response StorageUsage.skippedControls[].classification | string, required, nullable | What kind of command it was, such as `status_notification`.
@@ -2755,6 +2940,9 @@ route GET /v1/accounts/{a}/events/stream | scope read, query EventQuery, respons
 route GET /v1/accounts/{a}/favorite-tags | scope read, response FavoriteTags, sdk response FavoriteTags | List the saved Favorites tags with how many favorites carry each.
 route GET /v1/accounts/{a}/favorites | scope read, query FavoriteQuery, response FavoriteList, sdk response FavoriteList | List saved favorites, newest change first. Reading the first page also starts reading changes from WeChat in the background.
 route GET /v1/accounts/{a}/favorites/{id} | scope read, response Favorite, sdk response Favorite | Read one saved favorite with the fields of its type. Attachments are described, not downloaded.
+route GET /v1/accounts/{a}/favorites/{id}/article | scope read, response MessageArticle, sdk response MessageArticle | Read the Official Account article a saved link favorite points to, as Markdown. The daemon fetches the page with the account's web session and stores nothing.
+route GET /v1/accounts/{a}/favorites/{id}/channels/content | scope media, query MomentMediaQuery, response image/* or video/mp4 | Read or stream a Channels favorite's cover image or video with Range and If-None-Match support. Accepts an Authorization: Bearer header or a short-lived ?ticket= issued by POST /v1/accounts/{a}/media-tickets.
+route GET /v1/accounts/{a}/favorites/{id}/items/{dataId}/media | scope media, response NativeMediaAssets, sdk response NativeMediaAssets | List the copies of one favorite item's picture, video, file or note body, using a `dataId` from the favorite's `dataItems`, and whether each file is available. Never starts a download; text items or items without CDN data list nothing.
 route GET /v1/accounts/{a}/forwards/by-idempotency-key | scope read and send, query ForwardKeyQuery, response NativeOperation, sdk response NativeOperation | Inspect a message-forward operation using its original idempotency key.
 route GET /v1/accounts/{a}/groups | scope read, query PageQuery, response NativeGroupPage, sdk response NativePage<NativeGroup> | List the saved groups.
 route GET /v1/accounts/{a}/groups/{id} | scope read, response NativeGroup, sdk response NativeGroup | Show one saved group.
@@ -2765,7 +2953,7 @@ route GET /v1/accounts/{a}/groups/{room}/members | scope read, query PageQuery, 
 route GET /v1/accounts/{a}/jobs/{id} | deprecated alias, scope varies, response MediaJob, sdk response MediaJob | Deprecated alias of GET /v1/accounts/{a}/media-jobs/{id}. Show the state of a media job: a send with an attachment, an attachment download or sticker work. Scope: Needs media or send, then the job kind decides: send, sticker_saved and sticker_pack jobs need send; other jobs need media.
 route GET /v1/accounts/{a}/media-jobs/{id} | scope varies, response MediaJob, sdk response MediaJob | Show the state of a media job: a send with an attachment, an attachment download or sticker work. Scope: Needs media or send, then the job kind decides: send, sticker_saved and sticker_pack jobs need send; other jobs need media.
 route GET /v1/accounts/{a}/media/{id} | scope media, response untyped, sdk response MediaAsset | Show one media asset and whether its bytes are available.
-route GET /v1/accounts/{a}/media/{id}/content | scope media, query ContentQuery, response bytes of the asset's media type | Get the cached bytes of a media asset. It supports Range and If-None-Match, and never starts a download.
+route GET /v1/accounts/{a}/media/{id}/content | scope media, query ContentQuery, response bytes of the asset's media type | Read cached media asset bytes or stream an uncached video (Channels or regular) on demand with Range, If-Range, and If-None-Match support, optional ?download=1 attachment headers, and a short-lived ?ticket= issued by POST /v1/accounts/{a}/media-tickets. Never persists partial bytes; falls back to a complete verified download only if a carrier rejects byte ranges.
 route GET /v1/accounts/{a}/messages | scope read, query PageQuery, response NativeMessagePage, sdk response NativePage<NativeMessage> | Search the saved messages of every chat in the account.
 route GET /v1/accounts/{a}/messages/{id} | scope read, response NativeMessage, sdk response NativeMessage | Show one saved message.
 route GET /v1/accounts/{a}/messages/{id}/article | scope read, response MessageArticle, sdk response MessageArticle | Read the Official Account article a saved message links to, as Markdown. The daemon fetches the page with the account's web session and stores nothing.
@@ -2776,7 +2964,8 @@ route GET /v1/accounts/{a}/messages/{id}/media | scope media, response untyped, 
 route GET /v1/accounts/{a}/moment-notices | scope read, query MomentNoticesQuery, response MomentNoticePage, sdk response MomentNoticePage | List the likes, comments, replies and mentions on this account's posts and comments that the Moments sync stored in the profile, newest first.
 route GET /v1/accounts/{a}/moments | scope read, query MomentsQuery, response MomentPage, sdk response MomentPage | List the feed, or one person's album, newest first; the first page is read from WeChat and stored in the profile.
 route GET /v1/accounts/{a}/moments/{id} | scope read, query MomentQuery, response Moment, sdk response Moment | Read one post from the profile, or from WeChat when it is not stored or refresh is set.
-route GET /v1/accounts/{a}/moments/{id}/media/{index}/content | scope media, query MomentMediaQuery, response image/* or video/mp4 | Read a post's photo, video or thumbnail, downloading and caching it in the profile when it is not cached.
+route GET /v1/accounts/{a}/moments/{id}/article | scope read, response MessageArticle, sdk response MessageArticle | Read the Official Account article a stored Moments post links to, as Markdown. The daemon fetches the page with the account's web session and stores nothing.
+route GET /v1/accounts/{a}/moments/{id}/media/{index}/content | scope media, query MomentMediaQuery, response image/* or video/mp4 | Read or stream a post's photo, video or thumbnail with Range and If-None-Match support. Accepts an Authorization: Bearer header or a short-lived ?ticket= issued by POST /v1/accounts/{a}/media-tickets.
 route GET /v1/accounts/{a}/operations/{id} | deprecated alias, scope varies, response NativeOperation, sdk response NativeOperation | Deprecated alias of GET /v1/accounts/{a}/account-operations/{id}. Show the state and result of an account operation: a sign-in or sign-out, sync, metadata refresh, recall, forward, Moments post, contact or group change, or media writeback repair. Scope: Needs read, login, media or send to look the operation up, then its kind decides: login, logout and forget_credentials need login; media-writeback needs media; message_recall, moment_comment and moment_post need send; message_forward needs read and send; sync and metadata need read; every other kind needs admin.
 route GET /v1/accounts/{a}/operations/{id}/qr | deprecated alias, scope login, query QrQuery, response image/png | Deprecated alias of GET /v1/accounts/{a}/account-operations/{id}/qr. Get the current QR code of a login operation as a PNG image.
 route GET /v1/accounts/{a}/schema | scope read, response untyped | Describe the layout of the account's saved WeChat profile.
@@ -2824,7 +3013,8 @@ route POST /v1/accounts/{a}/dev/channels-live-probe | scope admin, request Chann
 route POST /v1/accounts/{a}/disconnect | scope login, response untyped | Close the connection to WeChat but keep the saved login trust.
 route POST /v1/accounts/{a}/downloads | scope varies, request MessageDownloadRequest, response MessageDownload, status 202, sdk request MessageDownloadRequest, sdk response MessageDownload | Create an ephemeral download bundle for selected messages and retrieve any missing attachments. Scope: Needs read; selecting messages with media attachments also needs media.
 route POST /v1/accounts/{a}/downloads/preview | scope varies, request MessageDownloadRequest, response MessageDownloadPreview, sdk request MessageDownloadRequest, sdk response MessageDownloadPreview | Preview files, resolved variants, fallbacks and likely size for downloading selected messages without starting transfers. Scope: Needs read; selecting messages with media attachments also needs media.
-route POST /v1/accounts/{a}/favorites | scope admin, request FavoriteAddInput, response FavoriteAdd, sdk response FavoriteAdd | Add a chat message (a text, link, location, picture or video), or a piece of text, to Favorites on WeChat. Adding the same again moves its favorite to the top.
+route POST /v1/accounts/{a}/favorites | scope admin, request FavoriteAddInput, response FavoriteAdd, sdk response FavoriteAdd | Add a chat message (a text, link, location, picture or video) or a piece of text to Favorites on WeChat, or make a note (plain text or ordered blocks with pictures, videos and files). Adding the same message or text again moves its favorite to the top; each note is new.
+route POST /v1/accounts/{a}/favorites/{id}/items/{dataId}/media-transfers | scope media, request FavoriteMediaTransferRequest, response MediaJob, status 202, sdk request FavoriteMediaTransferRequest, sdk response MediaJob | Start downloading one copy of a favorite item's picture, video, file or note body. Takes no idempotency key: a repeat joins the running job or returns immediately when the asset is already available.
 route POST /v1/accounts/{a}/forget-credentials | scope login, idempotency key required, request NativeForgetRequest, response untyped, status 202, sdk response NativeOperation | Delete the saved login credentials of the account. The body must confirm.
 route POST /v1/accounts/{a}/forwards | scope varies, idempotency key required, request MessageForwardRequest, response NativeOperation, status 202, sdk request MessageForwardRequest, sdk response NativeOperation | Forward one or more local messages to a single destination chat, either one by one or combined into a chat-history record. Scope: Needs read and send; forwarding media attachments or stickers one by one also needs media.
 route POST /v1/accounts/{a}/group-sync | scope read, response untyped, status 202, sdk response NativeOperation | Start syncing the group catalog from WeChat. Poll the returned operation.
@@ -2840,6 +3030,7 @@ route POST /v1/accounts/{a}/logout | scope login, idempotency key required, resp
 route POST /v1/accounts/{a}/media-jobs/{id}/cancel | scope varies, response MediaJob, sdk response MediaJob | Ask a media job to stop. Scope: Needs media or send, then the job kind decides: send, sticker_saved and sticker_pack jobs need send; other jobs need media.
 route POST /v1/accounts/{a}/media-jobs/{id}/retry | scope varies, request NativeMediaJobRetryRequest (optional), response MediaJob, status 202, sdk response MediaJob | Retry a failed media job from the start. The body is optional and cannot ask to reuse a finished upload. Scope: Needs media or send, then the job kind decides: send, sticker_saved and sticker_pack jobs need send; other jobs need media.
 route POST /v1/accounts/{a}/media-jobs/{id}/retry-completed-upload | scope send, request NativeMediaJobRetryRequest, response MediaJob, status 202, sdk request NativeMediaJobRetryRequest, sdk response MediaJob | Retry a media send job but reuse the upload that already finished. The body must set reuseCompletedUpload to true.
+route POST /v1/accounts/{a}/media-tickets | scope media, request NativeMediaTicketRequest, response NativeMediaTicket, sdk request NativeMediaTicketRequest, sdk response NativeMediaTicket | Issue a short-lived, multi-use stream ticket bound to one media asset or Moments media item on this account for GET/HEAD playback or download without placing persistent bearer tokens in URLs.
 route POST /v1/accounts/{a}/media-writeback/repair | scope media, request NativeMediaWritebackRequest, response untyped, status 202, sdk response NativeOperation | Start repairing saved media records from bytes the daemon already holds. It never resends or downloads.
 route POST /v1/accounts/{a}/media/lookup | scope media, request NativeMediaBatchRequest, response untyped, sdk response NativeMediaBatch | List the media of up to 40 messages in one request, without downloading anything.
 route POST /v1/accounts/{a}/messages/{id}/items/{item}/media-transfers | scope media, request MediaTransferRequest, response MediaJob, status 202, sdk request MediaTransferRequest, sdk response MediaJob | Start downloading one copy of a forwarded chat-history item's image, video or file. Poll the returned job.
@@ -2847,6 +3038,7 @@ route POST /v1/accounts/{a}/messages/{id}/media-transfers | scope media, request
 route POST /v1/accounts/{a}/messages/{id}/recall | scope send, idempotency key required, request NativeRecallRequest, response NativeOperation, status 202, sdk response NativeOperation | Recall a message you sent, identified by its exact server ID. Poll the returned operation.
 route POST /v1/accounts/{a}/messages/{id}/transfer/accept | scope admin, response TransferActionResult, sdk response TransferActionResult | Accept the transfer in a message you received. It moves money. The daemon checks the transfer is still pending, sends the action once, then checks again; the result says how it ended.
 route POST /v1/accounts/{a}/messages/{id}/transfer/refuse | scope admin, response TransferActionResult, sdk response TransferActionResult | Send back the transfer in a message you received. The daemon checks the transfer is still pending, sends the action once, then checks again; the result says how it ended.
+route POST /v1/accounts/{a}/moment-notices/read | scope read-state, response MomentNoticesRead, sdk response MomentNoticesRead | Mark stored Moments notices read in the profile and notify other devices when notices exist. Takes no idempotency key: repeating it leaves the same state.
 route POST /v1/accounts/{a}/moments | scope send, idempotency key optional, request MomentPostRequest, response MomentPostJob, status 202, sdk response MomentPostJob | Publish a post as a job; a post whose outcome is unknown is never sent again. The Idempotency-Key is optional: the same key and body return the same job, and each request without one starts a new post.
 route POST /v1/accounts/{a}/moments/{id}/comments | scope send, idempotency key optional, request MomentCommentBody, response MomentCommentOperation, status 202, sdk request MomentCommentBody, sdk response MomentCommentOperation | Comment on a post or reply to one of its comments, once; poll the returned operation. When the outcome is unknown it stops at needs_review and is never sent again. An Idempotency-Key is optional: the same key returns the same operation for 7 days, when the operation and its key are removed. Without a key, or with one reused after that, a repeated request may post the comment twice.
 route POST /v1/accounts/{a}/projection/recover | scope admin, response untyped | Repair the account profile from records the daemon already holds. It never resends messages or starts transfers.
@@ -2862,9 +3054,11 @@ route POST /v1/accounts/{a}/uploads | scope send, request multipart, response un
 route POST /v1/daemon/shutdown | scope owner token, request untyped, response untyped | Stop the daemon. The body repeats the process ID, server ID and ownership generation from the status route, so a stale caller cannot stop a newer daemon.
 route POST /v1/profiles/official | scope admin, request OfficialProfileRequest, response OfficialProfileSelection, sdk request OfficialProfileRequest, sdk response OfficialProfileSelection | Find and attach an official WeChat profile on the daemon host as a new account. The token must cover every account.
 route POST /v1/tokens | scope owner token, request TokenRequest, response untyped, sdk request TokenRequest | Create an API token limited to chosen accounts and scopes. The secret token value is returned only in this response.
+route PUT /v1/accounts/{a}/favorites/{id}/note | scope admin, request FavoriteNoteInput, response FavoriteNoteChange, sdk response FavoriteNoteChange | Replace a note's text (keeping any stored pictures, videos and files) or its ordered blocks on WeChat, as WeChat's note editor saves an edit. If the note changed elsewhere (-435), saves the edit as a conflict-copy note and leaves the original untouched.
 route PUT /v1/accounts/{a}/groups/{id}/announcement | scope admin, idempotency key required, request NativeGroupAnnouncementRequest, response NativeOperation, status 202, sdk response NativeOperation | Publish a text-only announcement in a group. WeChat lets only the owner and administrators publish.
 route PUT /v1/accounts/{a}/groups/{id}/my-name | scope admin, request NativeGroupMyNameRequest, response NativeOperation, status 202, sdk response NativeOperation | Set your own display name in a group. Repeating it sets the same name, so no Idempotency-Key is needed.
 route PUT /v1/accounts/{a}/moments/{id}/like | scope send, response Moment, sdk response Moment | Like a post and return it. Takes no idempotency key: repeating it leaves the same state.
 route PUT /v1/accounts/{a}/sticker-packs/{id}/membership | scope send, idempotency key required, request StickerPackMembershipRequest, response MediaJob, status 202, sdk response MediaJob | Establish eligible-free pack membership, independently of content acquisition.
+route PUT /v1/accounts/{a}/threads/{id}/fold | scope admin, request NativeThreadFoldRequest, response NativeOperation, status 202, sdk response NativeOperation | Fold a chat into "Minimized Groups" or take it out. Only a muted chat can be folded (`fold_requires_mute`), and folding a pinned chat also unpins it. Repeating it sets the same state, so no Idempotency-Key is needed. A WeCom chat's change is a contact operation (`kind: contact_mutation`) with the same `action` and `targetId`.
 route PUT /v1/accounts/{a}/threads/{id}/notifications | scope admin, request NativeThreadNotificationsRequest, response NativeOperation, status 202, sdk response NativeOperation | Mute or unmute notifications for a chat. Repeating it sets the same state, so no Idempotency-Key is needed. A WeCom chat's change is a contact operation (`kind: contact_mutation`) with the same `action` and `targetId`.
 route PUT /v1/accounts/{a}/threads/{id}/pin | scope admin, request NativeThreadPinRequest, response NativeOperation, status 202, sdk response NativeOperation | Pin or unpin a chat. A WeCom chat's change is a contact operation (`kind: contact_mutation`) with the same `action` and `targetId`.

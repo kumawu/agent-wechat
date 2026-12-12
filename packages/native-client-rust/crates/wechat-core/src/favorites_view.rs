@@ -7,38 +7,39 @@ use ts_rs::TS;
 
 /// `MM_FAV_ITEM_TYPE`: the item type numbers the official client stores in
 /// `fav_db_item.type` and `<favitem type>`.
-mod item_type {
-    pub(super) const TEXT: i32 = 1;
-    pub(super) const IMAGE: i32 = 2;
-    pub(super) const VOICE: i32 = 3;
-    pub(super) const VIDEO: i32 = 4;
-    pub(super) const LINK: i32 = 5;
-    pub(super) const LOCATION: i32 = 6;
-    pub(super) const MUSIC: i32 = 7;
-    pub(super) const FILE: i32 = 8;
-    pub(super) const CHAT_HISTORY: i32 = 14;
-    pub(super) const SIGHT: i32 = 16;
-    pub(super) const NOTE: i32 = 18;
-    pub(super) const MINI_PROGRAM: i32 = 19;
-    pub(super) const CHANNELS: i32 = 20;
+pub(super) mod item_type {
+    pub(crate) const TEXT: i32 = 1;
+    pub(crate) const IMAGE: i32 = 2;
+    pub(crate) const VOICE: i32 = 3;
+    pub(crate) const VIDEO: i32 = 4;
+    pub(crate) const LINK: i32 = 5;
+    pub(crate) const LOCATION: i32 = 6;
+    pub(crate) const MUSIC: i32 = 7;
+    pub(crate) const FILE: i32 = 8;
+    pub(crate) const CHAT_HISTORY: i32 = 14;
+    pub(crate) const SIGHT: i32 = 16;
+    pub(crate) const NOTE: i32 = 18;
+    pub(crate) const MINI_PROGRAM: i32 = 19;
+    pub(crate) const CHANNELS: i32 = 20;
 }
 
 /// `MM_FAV_DATA_TYPE`: the `datatype` numbers of a `<dataitem>`, which differ
 /// from the item type numbers.
-mod data_type {
-    pub(super) const TEXT: i32 = 1;
-    pub(super) const IMAGE: i32 = 2;
-    pub(super) const VOICE: i32 = 3;
-    pub(super) const VIDEO: i32 = 4;
-    pub(super) const LINK: i32 = 5;
-    pub(super) const LOCATION: i32 = 6;
-    pub(super) const MUSIC: i32 = 7;
-    pub(super) const FILE: i32 = 8;
-    pub(super) const SIGHT: i32 = 15;
-    pub(super) const CHAT_HISTORY: i32 = 17;
-    pub(super) const MINI_PROGRAM: i32 = 19;
-    pub(super) const NOTE: i32 = 21;
-    pub(super) const CHANNELS: i32 = 22;
+pub(crate) mod data_type {
+    pub(crate) const TEXT: i32 = 1;
+    pub(crate) const IMAGE: i32 = 2;
+    pub(crate) const VOICE: i32 = 3;
+    pub(crate) const VIDEO: i32 = 4;
+    pub(crate) const LINK: i32 = 5;
+    pub(crate) const LOCATION: i32 = 6;
+    pub(crate) const MUSIC: i32 = 7;
+    pub(crate) const FILE: i32 = 8;
+    pub(crate) const SIGHT: i32 = 15;
+    pub(crate) const CHAT_HISTORY: i32 = 17;
+    pub(crate) const MINI_PROGRAM: i32 = 19;
+    pub(crate) const NOTE_VOICE: i32 = 20;
+    pub(crate) const NOTE: i32 = 21;
+    pub(crate) const CHANNELS: i32 = 22;
 }
 
 /// What a favorite is.
@@ -280,10 +281,19 @@ pub struct FavoriteLocation {
     pub longitude: Option<f64>,
 }
 
-/// One attachment or entry inside a favorite. Its content is not downloaded.
+/// One attachment or entry inside a favorite. Use the item's media routes to
+/// list and download its copies.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct FavoriteDataItem {
+    /// WeChat's identifier for this entry (`dataid`). Pass it in an `existing`
+    /// block when editing a note to keep the attachment, or to the item's media
+    /// routes to list and download its copies. Null when the entry has none.
+    pub data_id: Option<String>,
+    /// HTML placeholder identifier (`htmlid`), such as `WeNoteHtmlFile` for a
+    /// note body or `WeNote_1` for an inline attachment in a note. Null when
+    /// the entry has none.
+    pub html_id: Option<String>,
     /// What the entry is.
     #[serde(rename = "type")]
     pub data_type: FavoriteDataType,
@@ -317,6 +327,42 @@ pub struct FavoriteChatMessage {
     pub description: Option<String>,
 }
 
+/// Whether a Channels favorite points to a Channels video/post or a live stream.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, TS, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum FavoriteChannelsKind {
+    /// A Channels post or video (`<finderFeed>` / `<finderMegaVideo>`).
+    Video,
+    /// A Channels live stream (`<finderLive>` / `<finderLiveInvite>`).
+    Live,
+}
+
+/// Channels metadata for a saved Channels favorite (`type: "channels"`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct FavoriteChannels {
+    /// Whether this favorite is a Channels video/post or a live stream.
+    pub kind: FavoriteChannelsKind,
+    /// Channels object ID as a decimal string, when present.
+    pub object_id: Option<String>,
+    /// Channels creator display name, when present.
+    pub author: Option<String>,
+    /// Channels caption or description, when present.
+    pub description: Option<String>,
+    /// Video duration in seconds, when known and positive.
+    pub duration_seconds: Option<u32>,
+    /// Cover or video width in pixels, when known and positive.
+    pub width: Option<u32>,
+    /// Cover or video height in pixels, when known and positive.
+    pub height: Option<u32>,
+    /// Live stream status (`live`, `ended`, or `unknown`) for live favorites; null otherwise.
+    pub live_status: Option<crate::message_summary::ChannelsLiveStatus>,
+    /// True when a cover image is available from `/favorites/{id}/channels/content?variant=thumb`.
+    pub has_cover: bool,
+    /// True when the video can be streamed from `/favorites/{id}/channels/content`.
+    pub playable: bool,
+}
+
 /// One favorite with the fields of its type.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, TS, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -333,6 +379,8 @@ pub struct Favorite {
     pub data_items: Vec<FavoriteDataItem>,
     /// The messages, for a saved chat history. Null for other types.
     pub chat_history: Option<Vec<FavoriteChatMessage>>,
+    /// Channels metadata, for a Channels favorite. Null otherwise.
+    pub channels: Option<FavoriteChannels>,
 }
 
 /// A Favorites tag.
@@ -368,6 +416,8 @@ struct Parsed {
 }
 
 struct ParsedItem {
+    data_id: Option<String>,
+    html_id: Option<String>,
     code: Option<i32>,
     title: Option<String>,
     description: Option<String>,
@@ -450,6 +500,8 @@ fn parse(xml: &str) -> Parsed {
         .filter(|node| node.is_element() && node.has_tag_name("dataitem"))
         .take(MAX_DATA_ITEMS)
         .map(|item| ParsedItem {
+            data_id: item.attribute("dataid").and_then(non_empty),
+            html_id: item.attribute("htmlid").and_then(non_empty),
             code: item
                 .attribute("datatype")
                 .and_then(|v| v.trim().parse().ok()),
@@ -478,6 +530,29 @@ fn parse(xml: &str) -> Parsed {
 
 fn non_empty(value: &str) -> Option<String> {
     (!value.is_empty()).then(|| value.to_owned())
+}
+
+fn favorite_channels(data: wechat_profile::FavoriteChannelsData) -> FavoriteChannels {
+    let kind = match data.kind {
+        wechat_profile::FavoriteChannelsKind::Live => FavoriteChannelsKind::Live,
+        _ => FavoriteChannelsKind::Video,
+    };
+    let has_cover = !data.cover_url.is_empty()
+        && wechat_protocol::media::validate_link_thumbnail_url(&data.cover_url).is_ok();
+    let playable = data.video.is_some();
+    let positive = |n: u32| (n > 0).then_some(n);
+    FavoriteChannels {
+        kind,
+        object_id: data.object_id.map(|id| id.to_string()),
+        author: non_empty(&data.author),
+        description: non_empty(&data.description),
+        duration_seconds: positive(data.duration_seconds),
+        width: positive(data.width),
+        height: positive(data.height),
+        live_status: crate::moments_view::channels_live_status(&data.live_status),
+        has_cover,
+        playable,
+    }
 }
 
 /// The summary and detail of one stored favorite. `tags` names the stored
@@ -543,6 +618,8 @@ pub(super) fn favorite(
             .items
             .into_iter()
             .map(|entry| FavoriteDataItem {
+                data_id: entry.data_id,
+                html_id: entry.html_id,
                 data_type: entry
                     .code
                     .map_or(FavoriteDataType::Other, FavoriteDataType::from_code),
@@ -554,11 +631,20 @@ pub(super) fn favorite(
             })
             .collect()
     };
+    let channels = complete
+        .then(|| {
+            wechat_profile::FavoriteChannelsData::parse(&item.content)
+                .ok()
+                .flatten()
+        })
+        .flatten()
+        .map(favorite_channels);
     Favorite {
         summary,
         link: parsed.link,
         location: parsed.location,
         data_items,
         chat_history,
+        channels,
     }
 }

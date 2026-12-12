@@ -326,15 +326,8 @@ fn write(
         "UPDATE operations SET state=?2,result_json=?3,updated_at=?4 WHERE id=?1 AND kind='moment_post'",
         params![id, state, serde_json::to_string(result)?, stamp],
     )?;
-    tx.execute(
-        "INSERT INTO events(kind,data_json,created_at)VALUES('operation.updated',?1,?2)",
-        params![
-            serde_json::to_string(
-                &serde_json::json!({"id":id,"kind":MOMENT_POST_KIND,"state":state})
-            )?,
-            stamp
-        ],
-    )?;
+    let event = OperationUpdatedEvent::new(id, MOMENT_POST_KIND, state);
+    crate::insert_event(tx, &event, &stamp)?;
     crate::trim_events(tx)?;
     Ok(())
 }
@@ -388,12 +381,11 @@ impl Store {
         self.control(account, |db| read(db, account, id))
     }
 
-    /// The job stored under `key`, or `None`. The same key with another
-    /// request hash is `idempotency_conflict`; a retired key is
-    /// `idempotency_key_expired`.
-    /// The uploads each post job names, and whether the job finished (done or
-    /// failed) at least `settled_seconds` ago, so they may be released; an
-    /// unfinished job, or one finished more recently, still needs them.
+    /// The uploads each post job names, and whether they may be released: the
+    /// job finished (done or failed) or its review expired at least
+    /// `settled_seconds` ago. An expired review counts as finished, as it does
+    /// for sends. An unfinished job, or one finished more recently, still
+    /// needs them.
     pub fn moment_post_sources_for_release(
         &self,
         account: &str,
@@ -403,8 +395,8 @@ impl Store {
         let before = (chrono::Utc::now() - chrono::Duration::seconds(settled_seconds)).to_rfc3339();
         let rows: Vec<(String, bool)> = self.control(account, |db| {
             let mut query = db.prepare(
-                "SELECT m.source_ids,(m.phase IN ('done','failed') AND o.updated_at<=?1) \
-                 FROM moment_posts m JOIN operations o ON o.id=m.operation_id",
+                "SELECT m.source_ids,((m.phase IN ('done','failed') OR o.state='expired') \
+                 AND o.updated_at<=?1) FROM moment_posts m JOIN operations o ON o.id=m.operation_id",
             )?;
             let rows = query.query_map([&before], |r| Ok((r.get(0)?, r.get(1)?)))?;
             Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
@@ -428,6 +420,9 @@ impl Store {
         })
     }
 
+    /// The job stored under `key`, or `None`. The same key with another
+    /// request hash is `idempotency_conflict`; a retired key is
+    /// `idempotency_key_expired`.
     pub fn moment_post_by_key(
         &self,
         account: &str,
@@ -508,15 +503,7 @@ impl Store {
                  VALUES(?1,?2,?3,'pending',0,?4,?5,?6)",
                 params![op.id, key, hash, client_id, serde_json::to_string(sources)?, request],
             )?;
-            tx.execute(
-                "INSERT INTO events(kind,data_json,created_at)VALUES('operation.updated',?1,?2)",
-                params![
-                    serde_json::to_string(
-                        &serde_json::json!({"id":op.id,"kind":op.kind,"state":op.state})
-                    )?,
-                    op.updated_at
-                ],
-            )?;
+            crate::insert_event(&tx, &OperationUpdatedEvent::of(op), &op.updated_at)?;
             crate::trim_events(&tx)?;
             let stored = read(&tx, &op.account_id, &op.id)?;
             tx.commit()?;

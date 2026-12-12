@@ -1,7 +1,8 @@
 //! Favorites sync: WeChat's Favorites and tags are stored in the official
 //! `favorite/favorite.db` the way the official client stores them, and read
 //! back from there for the API. Deleting favorites and changing tags is in
-//! `favorites_writes.rs`, and adding a chat message in `favorites_add.rs`.
+//! `favorites_writes.rs`, adding a chat message in `favorites_add.rs`, and
+//! editing a note's text in `favorites_note_edit.rs`.
 //!
 //! One run does what the official client does after a change: read the storage
 //! usage (CGI 438), page the tag stream and then the item stream (CGI 400),
@@ -40,6 +41,14 @@ pub use writes::*;
 mod add;
 pub use add::*;
 
+#[path = "favorites_note_media.rs"]
+mod note_media;
+pub use note_media::{FavoriteNoteBlock, FavoriteNoteInput};
+
+#[path = "favorites_note_edit.rs"]
+mod note_edit;
+pub use note_edit::*;
+
 /// Most pages read from one stream in one run.
 const MAX_PAGES: usize = 64;
 /// Most detail reads in one pass over the pending items.
@@ -53,23 +62,52 @@ const INTENT: &str = "favorites-sync";
 const SKIPPED_PREFIX: &str = "favorite-skipped:";
 
 /// What one run did, reported in its `favorites.sync` event.
-#[derive(Default, Serialize)]
+#[derive(Default, Serialize, ts_rs::TS, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct FavoritesReport {
+pub struct FavoritesReport {
+    /// Tags saved.
+    #[ts(type = "number")]
     tags_saved: usize,
+    /// Tags deleted.
+    #[ts(type = "number")]
     tags_deleted: usize,
+    /// Favorites added.
+    #[ts(type = "number")]
     items_added: usize,
+    /// Favorites changed.
+    #[ts(type = "number")]
     items_updated: usize,
+    /// Favorites deleted.
+    #[ts(type = "number")]
     items_deleted: usize,
+    /// Sync commands this build does not apply; their bytes are kept.
+    #[ts(type = "number")]
     skipped_commands: usize,
+    /// Sync pages saved.
+    #[ts(type = "number")]
     pages_stored: usize,
+    /// Favorites whose full details were saved.
+    #[ts(type = "number")]
     details_applied: usize,
+    /// Favorites still waiting for their details.
+    #[ts(type = "number")]
     details_pending: usize,
+    /// True when the run stopped at its page limit; another run continues.
     page_limit_reached: bool,
+    /// True when the run stopped at its detail limit; another run continues.
     detail_limit_reached: bool,
+    /// How the Favorites search index was rebuilt, when it was. Null otherwise.
     search_reindex: Option<&'static str>,
+    /// Error code from reading the Favorites storage usage, when that failed. Null otherwise.
     usage_error: Option<&'static str>,
+    /// Error code from fetching details, when that failed. Null otherwise.
     details_error: Option<&'static str>,
+    /// Favorite IDs whose details were saved in this pass, for background
+    /// note-body prefetch after sync. Not part of the wire report.
+    #[serde(skip)]
+    #[ts(skip)]
+    #[schemars(skip)]
+    pub(super) detail_applied_ids: Vec<u32>,
 }
 
 impl FavoritesReport {
@@ -127,6 +165,9 @@ struct DetailPass {
     replaced: bool,
     /// Items stored with a tag that is not stored yet; they stay pending.
     unknown_tags: BTreeSet<u32>,
+    /// Favorite IDs whose details were saved in this pass (bounded for post-402
+    /// note-body prefetch).
+    applied_ids: Vec<u32>,
     /// A read failed and the pass stopped.
     failed: bool,
 }
@@ -137,6 +178,7 @@ enum DetailStep {
     /// One batch was read and stored.
     Batch {
         applied: usize,
+        applied_ids: Vec<u32>,
         replaced: bool,
         unknown_tags: Vec<u32>,
     },
@@ -261,6 +303,7 @@ impl Core {
                 .await?;
         }
         let mut replaced = false;
+        let mut applied_ids = Vec::new();
         if scene == FavoriteSyncScene::Opened && self.favorites_security_check(account) {
             report.details_error = Some(codes::FAVORITES_SECURITY_CHECK_REQUIRED.as_str());
         } else {
@@ -268,6 +311,7 @@ impl Core {
                 .read_favorite_details(account, &fence, DetailCursor::default(), &mut report)
                 .await?;
             replaced = first.replaced;
+            applied_ids.extend(first.applied_ids);
             if !first.unknown_tags.is_empty() {
                 // The official client syncs tags again when an item names a
                 // tag it does not have; those items are then read once more.
@@ -284,10 +328,11 @@ impl Core {
                         only: Some(first.unknown_tags),
                         ..DetailCursor::default()
                     };
-                    replaced |= self
+                    let second = self
                         .read_favorite_details(account, &fence, only, &mut report)
-                        .await?
-                        .replaced;
+                        .await?;
+                    replaced |= second.replaced;
+                    applied_ids.extend(second.applied_ids);
                 }
             }
         }
@@ -302,9 +347,11 @@ impl Core {
                     .profile_reader(account)?
                     .favorite_pending_ids(0, MAX_PENDING_SCAN)?
                     .len();
+                core.finish_favorite_conflict_sync(account)?;
                 Ok((reindex, pending))
             })
             .await?;
+        report.detail_applied_ids = applied_ids;
         report.search_reindex = reindex;
         report.details_pending = pending;
         Ok(report)
@@ -512,12 +559,23 @@ impl Core {
                 DetailStep::Done => return Ok(pass),
                 DetailStep::Batch {
                     applied,
+                    applied_ids,
                     replaced,
                     unknown_tags,
                 } => {
                     report.details_applied += applied;
                     pass.replaced |= replaced;
                     pass.unknown_tags.extend(unknown_tags);
+                    for id in applied_ids {
+                        if pass.applied_ids.len()
+                            >= crate::media::favorites::MAX_NOTE_BODY_PREFETCH_PER_SYNC * 4
+                        {
+                            break;
+                        }
+                        if !pass.applied_ids.contains(&id) {
+                            pass.applied_ids.push(id);
+                        }
+                    }
                 }
                 DetailStep::Failed(error) => {
                     report.details_error =
@@ -598,6 +656,7 @@ impl Core {
         if details.is_empty() {
             return Ok(DetailStep::Batch {
                 applied: 0,
+                applied_ids: vec![],
                 replaced: false,
                 unknown_tags: vec![],
             });
@@ -611,6 +670,7 @@ impl Core {
         )?;
         Ok(DetailStep::Batch {
             applied: applied.applied.len(),
+            applied_ids: applied.applied,
             replaced: !applied.replaced.is_empty(),
             unknown_tags: applied.unknown_tags.iter().map(|tag| tag.item).collect(),
         })
@@ -634,12 +694,20 @@ impl Core {
     /// whose details are still pending. Reading the first page (no cursor)
     /// also starts reading changes from WeChat in the background, as opening
     /// the Favorites view does; a refused query starts nothing.
-    pub fn favorites(
+    ///
+    /// Like every profile read a request makes, it runs in a read view
+    /// ([`Core::read`]): on a profile this daemon owns, it reads a pinned
+    /// SQLite snapshot that the daemon's own writes don't disturb, instead of
+    /// copying the whole profile.
+    pub async fn favorites(
         self: &Arc<Self>,
         account: &str,
         filter: &FavoriteFilter,
     ) -> Result<FavoriteList> {
-        let list = self.stored_favorites(account, filter)?;
+        let (owned, query) = (account.to_owned(), filter.clone());
+        let list = self
+            .read(account, move |view| view.stored_favorites(&owned, &query))
+            .await?;
         if filter.cursor.is_none() {
             self.start_favorites_sync(account, FavoriteSyncScene::Opened);
         }
@@ -651,7 +719,7 @@ impl Core {
             Some(kind) => Some(kind.code().context(codes::INVALID_FAVORITE_TYPE)?),
             None => None,
         };
-        let reader = self.profile_reader(account)?;
+        let reader = self.profile_reader_owned(account)?;
         let page = reader.favorite_items(&wechat_profile::FavoriteQuery {
             item_type,
             tag: filter.tag,
@@ -671,28 +739,40 @@ impl Core {
         })
     }
 
-    /// One stored favorite with the fields of its type.
-    pub fn favorite(&self, account: &str, id: u32) -> Result<Favorite> {
-        let reader = self.profile_reader(account)?;
+    /// One stored favorite with the fields of its type, read in a read view
+    /// like [`Core::favorites`].
+    pub async fn favorite(self: &Arc<Self>, account: &str, id: u32) -> Result<Favorite> {
+        let owned = account.to_owned();
+        self.read(account, move |view| view.stored_favorite(&owned, id))
+            .await
+    }
+
+    fn stored_favorite(&self, account: &str, id: u32) -> Result<Favorite> {
+        let reader = self.profile_reader_owned(account)?;
         let item = reader
             .favorite_item(id)?
             .context(codes::FAVORITE_NOT_FOUND)?;
         Ok(view::favorite(&item, &tag_names(&reader)?))
     }
 
-    /// Every stored Favorites tag with its item count.
-    pub fn favorite_tags(&self, account: &str) -> Result<FavoriteTags> {
-        let tags = self.profile_reader(account)?.favorite_tags()?;
-        Ok(FavoriteTags {
-            tags: tags
-                .into_iter()
-                .map(|tag| FavoriteTag {
-                    id: tag.id,
-                    name: tag.name,
-                    item_count: tag.item_count,
-                })
-                .collect(),
+    /// Every stored Favorites tag with its item count, read in a read view
+    /// like [`Core::favorites`].
+    pub async fn favorite_tags(self: &Arc<Self>, account: &str) -> Result<FavoriteTags> {
+        let owned = account.to_owned();
+        self.read(account, move |view| {
+            let tags = view.profile_reader_owned(&owned)?.favorite_tags()?;
+            Ok(FavoriteTags {
+                tags: tags
+                    .into_iter()
+                    .map(|tag| FavoriteTag {
+                        id: tag.id,
+                        name: tag.name,
+                        item_count: tag.item_count,
+                    })
+                    .collect(),
+            })
         })
+        .await
     }
 }
 

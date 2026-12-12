@@ -11,6 +11,8 @@ pub use contact_requests::{ContactRequestQuery, ContactUpdate};
 pub use wechat_protocol::{ContactPrivacySettings, MAX_CONTACT_REMARK_BYTES};
 #[path = "checkpoint.rs"]
 mod checkpoint;
+#[path = "contact_hydration.rs"]
+mod contact_hydration;
 #[path = "contact_labels.rs"]
 pub(crate) mod contact_labels;
 #[path = "contact_profile_backfill.rs"]
@@ -23,12 +25,14 @@ mod contact_remarks;
 mod contact_sync;
 #[path = "favorites.rs"]
 mod favorites;
+pub(crate) use favorites::data_type as favorite_data_type;
 pub use favorites::{
-    Favorite, FavoriteAdd, FavoriteChange, FavoriteChangeOutcome, FavoriteChatMessage,
-    FavoriteDataItem, FavoriteDataType, FavoriteFilter, FavoriteLink, FavoriteList,
-    FavoriteLocation, FavoriteSource, FavoriteStatus, FavoriteSummary, FavoriteTag,
-    FavoriteTagAction, FavoriteTagEdit, FavoriteTagName, FavoriteTagRef, FavoriteTags,
-    FavoriteTagsChange, FavoriteType, FavoriteUsage,
+    Favorite, FavoriteAdd, FavoriteChange, FavoriteChangeOutcome, FavoriteChannels,
+    FavoriteChannelsKind, FavoriteChatMessage, FavoriteDataItem, FavoriteDataType, FavoriteFilter,
+    FavoriteLink, FavoriteList, FavoriteLocation, FavoriteNoteBlock, FavoriteNoteChange,
+    FavoriteNoteChangeOutcome, FavoriteNoteInput, FavoriteSource, FavoriteStatus, FavoriteSummary,
+    FavoriteTag, FavoriteTagAction, FavoriteTagEdit, FavoriteTagName, FavoriteTagRef, FavoriteTags,
+    FavoriteTagsChange, FavoriteType, FavoriteUsage, FavoritesReport,
 };
 #[path = "forwards.rs"]
 pub(crate) mod forwards;
@@ -183,6 +187,8 @@ pub struct CoreShared {
     pub(crate) cursor_vault: Arc<Vault>,
     pub(crate) password_proofs: Mutex<BTreeMap<String, String>>,
     pub(crate) recall_sync_cache: Mutex<BTreeMap<String, crate::recall_evidence::RecallSyncCache>>,
+    /// Calls a server call-record bubble was saved for since start-up.
+    pub(crate) seen_call_bubbles: Mutex<crate::call_records::SeenCallBubbles>,
     pub(crate) profile_readers:
         Mutex<BTreeMap<String, (std::time::Instant, wechat_profile::OwnedReaderCache)>>,
     #[cfg(test)]
@@ -232,8 +238,12 @@ pub struct CoreShared {
     pub(crate) upload_notices: Mutex<crate::upload_notices::UploadNoticeMemory>,
     /// Moments page hashes and session, in memory as the official client keeps the hashes.
     pub(crate) moments: Mutex<crate::moments::MomentsMemory>,
+    pub(crate) channels_sources: Mutex<crate::channels_stream::ChannelsSourceCache>,
     /// Favorites sync runs and the latest usage, in memory only.
     pub(crate) favorite_runs: Mutex<favorites::FavoritesMemory>,
+    /// Wall clock (Unix seconds) for temporary operational record lifetimes,
+    /// injectable in tests without sleeping.
+    pub(crate) clock: Arc<dyn Fn() -> i64 + Send + Sync>,
 }
 pub(crate) struct DownloadPermit {
     _account: tokio::sync::OwnedSemaphorePermit,
@@ -378,6 +388,9 @@ mod pat_tests;
 mod recall_send_author;
 #[path = "send_submit.rs"]
 mod send_submit;
+#[cfg(test)]
+#[path = "sync_call_records_tests.rs"]
+mod sync_call_records_tests;
 struct SendReceipt {
     accepted: bool,
     correlated: bool,
@@ -429,6 +442,21 @@ impl Core {
         storage_key: Option<&std::path::Path>,
         upstream: Arc<dyn crate::upstream::Upstream>,
     ) -> Result<Arc<Self>> {
+        Self::with_upstream_and_clock(
+            store,
+            storage_key,
+            upstream,
+            Arc::new(|| chrono::Utc::now().timestamp()),
+        )
+    }
+    /// Same as [`Self::with_upstream`], using `clock` (Unix seconds) for
+    /// temporary operational record lifetimes and sweeps.
+    pub(crate) fn with_upstream_and_clock(
+        store: Arc<Store>,
+        storage_key: Option<&std::path::Path>,
+        upstream: Arc<dyn crate::upstream::Upstream>,
+        clock: Arc<dyn Fn() -> i64 + Send + Sync>,
+    ) -> Result<Arc<Self>> {
         crate::upstream::validate_store(&store, upstream.kind())?;
         let default = store.root.join("storage-key");
         let path = storage_key.unwrap_or(&default);
@@ -468,6 +496,7 @@ impl Core {
                 cursor_vault: Arc::new(cursor_vault),
                 password_proofs: Mutex::new(BTreeMap::new()),
                 recall_sync_cache: Mutex::new(BTreeMap::new()),
+                seen_call_bubbles: Mutex::new(Default::default()),
                 profile_readers: Mutex::new(BTreeMap::new()),
                 #[cfg(test)]
                 profile_snapshot_opens: std::sync::atomic::AtomicUsize::new(0),
@@ -503,7 +532,9 @@ impl Core {
                 message_downloads: Mutex::new(Default::default()),
                 upload_notices: Mutex::new(Default::default()),
                 moments: Mutex::new(Default::default()),
+                channels_sources: Mutex::new(Default::default()),
                 favorite_runs: Mutex::new(Default::default()),
+                clock,
             }),
         });
         for account in core.store.accounts()? {
@@ -521,6 +552,7 @@ impl Core {
             core.recover_logout(&account.id)?;
             core.store.recover_interrupted_operations(&account.id)?;
             core.store.recover_call_sessions(&account.id)?;
+            core.sweep_expired_favorite_note_conflicts(&account.id)?;
             if let Some(call_id) = core.store.unresolved_call(&account.id)? {
                 core.call_service(&account.id)?
                     .recover_unknown(&account.id, &call_id)?;
@@ -533,7 +565,7 @@ impl Core {
             let _ = core.repair_message_forwards(&account.id);
             let _ = core.refresh_incoming_groups(&account.id, false);
             let _ = core.refresh_big_xml(&account.id, false);
-            let _ = core.settle_stale_streaming_voices(&account.id, chrono::Utc::now().timestamp());
+            let _ = core.settle_stale_streaming_voices(&account.id, core.now_unix());
         }
         Ok(core)
     }
@@ -801,8 +833,12 @@ impl Core {
             .put_runtime(account, "desired", b"disconnected")?;
         self.store.append_event(
             account,
-            "account.updated",
-            &json!({"accountId":account,"authentication":"saved_unvalidated"}),
+            &wechat_store::AccountUpdatedEvent {
+                account_id: account.to_owned(),
+                authentication: Some("saved_unvalidated".into()),
+                auto_login_suppressed: None,
+                connection: None,
+            },
         )?;
         Ok(())
     }
@@ -856,8 +892,12 @@ impl Core {
             .put_runtime(account, "desired", b"disconnected")?;
         self.store.append_event(
             account,
-            "account.updated",
-            &json!({"accountId":account,"connection":"disconnected"}),
+            &wechat_store::AccountUpdatedEvent {
+                account_id: account.to_owned(),
+                authentication: None,
+                auto_login_suppressed: None,
+                connection: Some("disconnected".into()),
+            },
         )?;
         Ok(())
     }
@@ -1373,8 +1413,6 @@ impl Core {
             let result = core.commit_sync_batch_with_yield(
                 &account,
                 batch,
-                "shortlink",
-                "manual_or_fallback",
                 Some(&mut || {
                     core.yield_sync_writer(&account, &mut permit, &replay_fence, desired.as_deref())
                 }),
@@ -2176,8 +2214,11 @@ impl Core {
         Ok(done)
     }
     pub fn recover_projection(&self, account: &str) -> Result<Value> {
-        self.prepare_projection_recovery(account)?;
-        self.project_pending(account)
+        self.finish_projection_recovery(
+            account,
+            contact_sync::ContactCheckpointGuard::Offline,
+            None,
+        )
     }
 
     /// Serialize online recovery with sync and allow queued reads between chunks.
@@ -2194,10 +2235,9 @@ impl Core {
             };
             let fence = core.session_fence(&account)?;
             let desired = core.store.runtime(&account, "desired")?;
-            core.prepare_projection_recovery(&account)?;
-            core.project_pending_with_yield(
+            core.finish_projection_recovery(
                 &account,
-                false,
+                contact_sync::ContactCheckpointGuard::Session(&fence),
                 Some(&mut || {
                     core.yield_sync_writer(&account, &mut permit, &fence, desired.as_deref())
                 }),
@@ -2206,28 +2246,21 @@ impl Core {
         .await
     }
 
-    /// Keep online and offline recovery in the same order.
-    fn prepare_projection_recovery(&self, account: &str) -> Result<()> {
-        self.repair_group_mutations(account)?;
-        self.repair_contact_mutations(account)?;
-        self.repair_message_forwards(account)?;
-        self.refresh_incoming_groups(account, false)?;
-        self.refresh_big_xml(account, false)?;
-        self.settle_stale_streaming_voices(account, chrono::Utc::now().timestamp())?;
-        if self.store.pending_sync(account)?.is_empty() {
-            self.store.retry_blocked(account)?;
-        }
-        Ok(())
-    }
-    fn project_pending(&self, account: &str) -> Result<Value> {
-        self.project_pending_with_yield(account, false, None)
-    }
-
     /// Finish each command and its receipt within one chunk so recovery can skip it.
     pub(super) fn project_pending_with_yield(
         &self,
         account: &str,
         download_voice: bool,
+        yield_writer: Option<&mut dyn FnMut() -> Result<()>>,
+    ) -> Result<Value> {
+        self.project_pending_inner(account, download_voice, None, yield_writer)
+    }
+
+    fn project_pending_inner(
+        &self,
+        account: &str,
+        download_voice: bool,
+        contact_checkpoint: Option<contact_sync::ContactCheckpointGuard<'_>>,
         mut yield_writer: Option<&mut dyn FnMut() -> Result<()>>,
     ) -> Result<Value> {
         let mut projected = 0;
@@ -2294,11 +2327,25 @@ impl Core {
                 self.store.finish_sync(account, &batch_id)?;
             } else {
                 self.store.block_sync(account, &batch_id)?;
-                self.store.append_event_once(account,&format!("blocked-v2:{batch_id}"),"projection.blocked",&json!({"batchId":batch_id,"reason":"unsupported_or_unavailable_profile","retryableAfterRepair":true,"commands":blockers,"blockedCommandCount":blocked_count,"truncated":blocked_count>50}))?;
+                let data = json!({
+                    "batchId": batch_id,
+                    "reason": "unsupported_or_unavailable_profile",
+                    "retryableAfterRepair": true,
+                    "commands": blockers,
+                    "blockedCommandCount": blocked_count,
+                    "truncated": blocked_count > 50,
+                });
+                let event =
+                    wechat_store::Diagnostic::new(wechat_store::EventKind::ProjectionBlocked, data);
+                self.store
+                    .append_event_once(account, &format!("blocked-v2:{batch_id}"), &event)?;
                 if held.len() < held_batches::HELD_BATCH_REPORT_LIMIT {
                     held.push(json!({"batchId":batch_id,"stream":"message","commands":blockers,"blockedCommandCount":blocked_count,"truncated":blocked_count>50}));
                 }
             }
+        }
+        if let Some(guard) = contact_checkpoint {
+            self.publish_recovered_contact_checkpoint(account, guard);
         }
         if self.store.pending_sync_count(account)? == 0 {
             let _ = self.publish_profile_checkpoint(account);
@@ -2496,7 +2543,17 @@ impl Core {
             let projection=json!({"removedUnreadRows":removed,"unreadCountBefore":before,"unreadCountAfter":after,"exactIdsOnly":true});
             let reader=core.profile_reader_owned(&account)?;
             let version=format!("{:x}",Sha256::digest(serde_json::to_vec(&(reader.generation(),&thread,&next))?));
-            core.store.finish_read_projection(&account,&thread,&next,&durable,&json!({"threadId":thread,"version":version,"messageIds":ids}))?;
+            let event = wechat_store::ThreadReadStateEvent {
+                complete_control: None,
+                message_ids: Some(ids.clone()),
+                origin: None,
+                projection: None,
+                read_scope: None,
+                through_time: None,
+                thread_id: thread.clone(),
+                version: Some(version.clone()),
+            };
+            core.store.finish_read_projection(&account, &thread, &next, &durable, &event)?;
             let next=version;
             Ok(json!({"threadId":thread,"version":next,"projection":projection,"phoneReceiptSent":false}))
         }).await
@@ -2771,7 +2828,7 @@ impl Core {
     pub fn shutdown(&self) {
         self.stopping.store(true, Ordering::SeqCst);
         self.stop_native_accounts();
-
+        self.clear_all_video_caches();
         self.fence_all_call_authorities();
         if let Ok(cancels) = self.cancels.lock() {
             for cancel in cancels.values() {

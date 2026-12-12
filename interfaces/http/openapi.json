@@ -1844,9 +1844,34 @@
         "additionalProperties": false,
         "description": "Options for fetching media bytes.",
         "properties": {
+          "download": {
+            "default": null,
+            "description": "When true or `1`, respond with `Content-Disposition: attachment` for saving to disk.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "filename": {
+            "default": null,
+            "description": "Optional safe attachment basename used when `download` is enabled.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "representation": {
             "$ref": "#/components/schemas/ContentRepresentation",
+            "default": "original",
             "description": "The file itself or its preview. Defaults to the original."
+          },
+          "ticket": {
+            "default": null,
+            "description": "Short-lived multi-use stream ticket from `POST /v1/accounts/{a}/media-tickets`\nfor callers that cannot send an `Authorization` header.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "type": "object"
@@ -2343,6 +2368,17 @@
       "Favorite": {
         "description": "One favorite with the fields of its type.",
         "properties": {
+          "channels": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FavoriteChannels"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Channels metadata, for a Channels favorite. Null otherwise."
+          },
           "chatHistory": {
             "description": "The messages, for a saved chat history. Null for other types.",
             "items": {
@@ -2456,7 +2492,8 @@
           "link",
           "location",
           "dataItems",
-          "chatHistory"
+          "chatHistory",
+          "channels"
         ],
         "type": "object"
       },
@@ -2485,7 +2522,7 @@
           },
           "outcome": {
             "$ref": "#/components/schemas/FavoriteChangeOutcome",
-            "description": "`applied` when WeChat added the message, or moved the time of the\nfavorite that already holds it, as adding a message again in WeChat\ndoes. `refused` when WeChat refused; `serviceCode` gives its result.\n`unconfirmed` when WeChat's answer was lost and the sync that followed\ndid not show the favorite: adding the message again sends the same\nrequest with the same client ID, unless the favorite has arrived by\nthen."
+            "description": "`applied` when WeChat added the message, or moved the time of the\nfavorite that already holds it, as adding a message again in WeChat\ndoes. `refused` when WeChat refused; `serviceCode` gives its result.\n`unconfirmed` when WeChat's answer was lost and the sync that followed\ndid not show the favorite: adding the message again sends the same\nrequest with the same client ID, unless the favorite has arrived by\nthen. A note is different: adding the same text again makes another\nnote."
           },
           "profileError": {
             "description": "Why the profile could not be updated after WeChat answered; null when\nit was. The next sync updates it.",
@@ -2514,7 +2551,7 @@
       },
       "FavoriteAddInput": {
         "additionalProperties": false,
-        "description": "What to add to Favorites: a chat message, or a piece of text on its own.\nGive exactly one of the two.",
+        "description": "What to add to Favorites: a chat message, a piece of text on its own, or a\nnote. Give exactly one of the three.",
         "properties": {
           "messageId": {
             "default": null,
@@ -2523,6 +2560,18 @@
               "string",
               "null"
             ]
+          },
+          "note": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FavoriteNoteInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "A note to make, as WeChat's note editor makes one. Each add makes a new\nnote, even with the same text."
           },
           "text": {
             "default": null,
@@ -2592,6 +2641,110 @@
           }
         ]
       },
+      "FavoriteChannels": {
+        "description": "Channels metadata for a saved Channels favorite (`type: \"channels\"`).",
+        "properties": {
+          "author": {
+            "description": "Channels creator display name, when present.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "description": "Channels caption or description, when present.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "durationSeconds": {
+            "description": "Video duration in seconds, when known and positive.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "hasCover": {
+            "description": "True when a cover image is available from `/favorites/{id}/channels/content?variant=thumb`.",
+            "type": "boolean"
+          },
+          "height": {
+            "description": "Cover or video height in pixels, when known and positive.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FavoriteChannelsKind",
+            "description": "Whether this favorite is a Channels video/post or a live stream."
+          },
+          "liveStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChannelsLiveStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Live stream status (`live`, `ended`, or `unknown`) for live favorites; null otherwise."
+          },
+          "objectId": {
+            "description": "Channels object ID as a decimal string, when present.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "playable": {
+            "description": "True when the video can be streamed from `/favorites/{id}/channels/content`.",
+            "type": "boolean"
+          },
+          "width": {
+            "description": "Cover or video width in pixels, when known and positive.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "objectId",
+          "author",
+          "description",
+          "durationSeconds",
+          "width",
+          "height",
+          "liveStatus",
+          "hasCover",
+          "playable"
+        ],
+        "type": "object"
+      },
+      "FavoriteChannelsKind": {
+        "description": "Whether a Channels favorite points to a Channels video/post or a live stream.",
+        "oneOf": [
+          {
+            "const": "video",
+            "description": "A Channels post or video (`<finderFeed>` / `<finderMegaVideo>`).",
+            "type": "string"
+          },
+          {
+            "const": "live",
+            "description": "A Channels live stream (`<finderLive>` / `<finderLiveInvite>`).",
+            "type": "string"
+          }
+        ]
+      },
       "FavoriteChatMessage": {
         "description": "One message of a saved chat history.",
         "properties": {
@@ -2640,8 +2793,15 @@
         "type": "object"
       },
       "FavoriteDataItem": {
-        "description": "One attachment or entry inside a favorite. Its content is not downloaded.",
+        "description": "One attachment or entry inside a favorite. Use the item's media routes to\nlist and download its copies.",
         "properties": {
+          "dataId": {
+            "description": "WeChat's identifier for this entry (`dataid`). Pass it in an `existing`\nblock when editing a note to keep the attachment, or to the item's media\nroutes to list and download its copies. Null when the entry has none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "description": {
             "description": "Description or text. Null when there is none.",
             "type": [
@@ -2651,6 +2811,13 @@
           },
           "format": {
             "description": "File format, such as `pdf`. Null when there is none.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "htmlId": {
+            "description": "HTML placeholder identifier (`htmlid`), such as `WeNoteHtmlFile` for a\nnote body or `WeNote_1` for an inline attachment in a note. Null when\nthe entry has none.",
             "type": [
               "string",
               "null"
@@ -2686,6 +2853,8 @@
           }
         },
         "required": [
+          "dataId",
+          "htmlId",
           "type",
           "typeCode",
           "title",
@@ -2878,6 +3047,241 @@
           "latitude",
           "longitude"
         ],
+        "type": "object"
+      },
+      "FavoriteMediaTransferRequest": {
+        "additionalProperties": false,
+        "description": "Request to download one copy of a favorite item's attachment.",
+        "properties": {
+          "assetId": {
+            "default": null,
+            "description": "ID of the specific attachment to download. When null, the daemon picks the attachment that\nmatches `quality`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "quality": {
+            "$ref": "#/components/schemas/MediaVariant",
+            "default": "best",
+            "description": "Which copy to download. The default is `best`."
+          }
+        },
+        "type": "object"
+      },
+      "FavoriteNoteBlock": {
+        "description": "One ordered block in a Favorites note's `blocks` list.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "Text paragraphs. Each line becomes a paragraph and empty lines are kept.",
+            "properties": {
+              "kind": {
+                "const": "text",
+                "type": "string"
+              },
+              "text": {
+                "description": "The text to insert. Across all text blocks in the note, at most\n100,000 characters total and 10,000 characters per line.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "text"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A picture staged through `POST /v1/accounts/{account}/uploads`.",
+            "properties": {
+              "kind": {
+                "const": "image",
+                "type": "string"
+              },
+              "sourceId": {
+                "description": "Upload ID returned by `POST /v1/accounts/{account}/uploads`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "sourceId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A video staged through `POST /v1/accounts/{account}/uploads`.",
+            "properties": {
+              "kind": {
+                "const": "video",
+                "type": "string"
+              },
+              "sourceId": {
+                "description": "Upload ID returned by `POST /v1/accounts/{account}/uploads`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "sourceId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A file staged through `POST /v1/accounts/{account}/uploads`.",
+            "properties": {
+              "kind": {
+                "const": "file",
+                "type": "string"
+              },
+              "sourceId": {
+                "description": "Upload ID returned by `POST /v1/accounts/{account}/uploads`.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "sourceId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A picture, video or file copied from an existing chat message.",
+            "properties": {
+              "kind": {
+                "const": "message",
+                "type": "string"
+              },
+              "messageId": {
+                "description": "Message ID from the message list (picture, video or file message).",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "messageId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "An existing picture, video or file kept from the note being edited.\nValid only on `PUT /v1/accounts/{account}/favorites/{id}/note`.",
+            "properties": {
+              "dataId": {
+                "description": "Stored attachment `dataId`, from `GET /v1/accounts/{account}/favorites/{id}`.",
+                "type": "string"
+              },
+              "kind": {
+                "const": "existing",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "dataId"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "FavoriteNoteChange": {
+        "description": "The outcome of editing a favorite note's text.",
+        "properties": {
+          "conflictCopyId": {
+            "description": "Server ID of the conflict-copy note when `outcome` is `conflict_copy`;\nnull otherwise.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "ID of the edited note.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/FavoriteNoteChangeOutcome",
+            "description": "What happened."
+          },
+          "profileError": {
+            "description": "Why the profile could not be updated after WeChat answered; null when\nit was, or when nothing needed storing. The next sync updates it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "serviceCode": {
+            "description": "WeChat's result code when it refused the edit or the conflict copy;\nnull otherwise.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "outcome",
+          "conflictCopyId",
+          "serviceCode",
+          "profileError"
+        ],
+        "type": "object"
+      },
+      "FavoriteNoteChangeOutcome": {
+        "description": "What happened to a favorite note edit.",
+        "oneOf": [
+          {
+            "const": "applied",
+            "description": "WeChat replaced the note's text.",
+            "type": "string"
+          },
+          {
+            "const": "conflict_copy",
+            "description": "The note changed elsewhere (service code -435): the edit was saved as a\nnew conflict-copy note (`conflictCopyId`) and the original note was left\nuntouched.",
+            "type": "string"
+          },
+          {
+            "const": "refused",
+            "description": "WeChat refused the edit or the conflict copy; `serviceCode` gives its\nresult.",
+            "type": "string"
+          },
+          {
+            "const": "unconfirmed",
+            "description": "WeChat's answer was lost and the sync that followed did not show the\nchange or conflict copy. Repeating the edit after a pending conflict\ncopy resends the copy with the same client ID instead of creating a\nsecond one.",
+            "type": "string"
+          }
+        ]
+      },
+      "FavoriteNoteInput": {
+        "additionalProperties": false,
+        "description": "Content for creating a Favorites note (`POST /v1/accounts/{account}/favorites`)\nor replacing one (`PUT /v1/accounts/{account}/favorites/{id}/note`).\nGive either `text` or `blocks`, not both.",
+        "properties": {
+          "blocks": {
+            "description": "Ordered text and media blocks for the note (at most 30 media attachments).",
+            "items": {
+              "$ref": "#/components/schemas/FavoriteNoteBlock"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "text": {
+            "description": "Plain text for the note. When creating a note, produces a text-only note.\nWhen editing a note, replaces its text while keeping every stored media\nattachment after the text. Each line becomes a paragraph; empty lines\nare kept. At most 100,000 characters, and 10,000 in one line.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "FavoriteQuery": {
@@ -3862,6 +4266,15 @@
               "null"
             ]
           },
+          "favoriteId": {
+            "description": "ID of the favorite the attachment belongs to, when it belongs to a favorite item.\nOmitted for other attachments.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "filename": {
             "description": "File name of the attachment, when it has one. Null otherwise.",
             "type": [
@@ -3874,7 +4287,7 @@
             "type": "string"
           },
           "itemId": {
-            "description": "ID of the chat-history item the attachment belongs to, when the message is a forwarded chat\nhistory (see `chatHistory` on the message). Omitted for other attachments.",
+            "description": "ID of the chat-history item or favorite data item (`dataId`) the attachment belongs to.\nOmitted for other attachments.",
             "type": [
               "string",
               "null"
@@ -5434,6 +5847,85 @@
         ],
         "type": "object"
       },
+      "MomentChannelsMedia": {
+        "additionalProperties": false,
+        "description": "One video or photo of a shared Channels post, as the Channels player\ndescribes it. Addresses are kept as given.",
+        "properties": {
+          "coverUrl": {
+            "default": null,
+            "description": "Cover address.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration": {
+            "default": null,
+            "description": "Play length in seconds (`videoPlayDuration`).",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "fullCoverUrl": {
+            "default": null,
+            "description": "Full-size cover address.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "height": {
+            "default": null,
+            "description": "Height in pixels.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "mediaType": {
+            "default": null,
+            "description": "Channels media type (`mediaType`), such as 4 for a video.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "thumbUrl": {
+            "default": null,
+            "description": "Thumbnail address.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "default": null,
+            "description": "Media address.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "default": null,
+            "description": "Width in pixels.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "MomentComment": {
         "description": "A comment.",
         "properties": {
@@ -5713,8 +6205,569 @@
               "source"
             ],
             "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A web page, shared as the official client shares one from its web\nview: a card with the page's title and an optional cover.",
+            "properties": {
+              "appId": {
+                "default": null,
+                "description": "The WeChat app ID of the app sharing the page, shown as the card's\nsource; usually absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cover": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MomentCover"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The card's cover; none shows the card without an image."
+              },
+              "kind": {
+                "const": "link",
+                "type": "string"
+              },
+              "text": {
+                "default": "",
+                "description": "The post text; may be empty.",
+                "type": "string"
+              },
+              "title": {
+                "description": "The card's title; not empty.",
+                "type": "string"
+              },
+              "url": {
+                "description": "The page's `https://` or `http://` address.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "title",
+              "url"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "An Official Account article, shared as the official client shares one\nfrom its article view. With `photoSet` it is a photo-set article.",
+            "properties": {
+              "account": {
+                "default": null,
+                "description": "The Official Account's WeChat ID (`gh_…`), written as the post's\nsource. The official client leaves it empty when the article view\ngives none.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "accountName": {
+                "default": null,
+                "description": "The Official Account's name.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "appId": {
+                "default": null,
+                "description": "The WeChat app ID of the app sharing the article; usually absent.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "brandType": {
+                "default": null,
+                "description": "The account's brand type (`publicBrandContactType`) as the article\nview reports it; 6 is a public photo account.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "cover": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MomentCover"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The article's cover."
+              },
+              "kind": {
+                "const": "article",
+                "type": "string"
+              },
+              "photoSet": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MomentPhotoSet"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "For a photo-set article, its photo count and photo-set cover. Give\n`cover` too: clients show the photo set only when the post has\nboth images, and a plain article card otherwise."
+              },
+              "text": {
+                "default": "",
+                "description": "The post text; may be empty.",
+                "type": "string"
+              },
+              "title": {
+                "description": "The article's title; not empty.",
+                "type": "string"
+              },
+              "url": {
+                "description": "The article's `https://` or `http://` address.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "title",
+              "url"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A Channels post, shared as the official Channels player shares one.\nIts addresses are kept as given; nothing is uploaded.",
+            "properties": {
+              "authIconType": {
+                "default": null,
+                "description": "The author's verification icon type.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "authIconUrl": {
+                "default": null,
+                "description": "The author's verification icon address.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "avatar": {
+                "default": null,
+                "description": "The author's avatar address.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "bizUsername": {
+                "default": null,
+                "description": "The author's linked Official Account.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "default": null,
+                "description": "The Channels post's description.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "feedType": {
+                "default": null,
+                "description": "Channels feed type.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "const": "channels_video",
+                "type": "string"
+              },
+              "liveId": {
+                "default": null,
+                "description": "The author's live stream ID, when live.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "media": {
+                "default": [],
+                "description": "The Channels post's videos or photos.",
+                "items": {
+                  "$ref": "#/components/schemas/MomentChannelsMedia"
+                },
+                "type": "array"
+              },
+              "mediaCount": {
+                "default": null,
+                "description": "How many photos or videos the Channels post has.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "nickname": {
+                "default": null,
+                "description": "The author's Channels name.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "objectId": {
+                "description": "The Channels post's object ID.",
+                "type": "string"
+              },
+              "objectNonceId": {
+                "description": "The Channels post's object nonce ID.",
+                "type": "string"
+              },
+              "text": {
+                "default": "",
+                "description": "The post text; may be empty.",
+                "type": "string"
+              },
+              "username": {
+                "default": null,
+                "description": "The author's Channels ID (`…@finder`).",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "objectId",
+              "objectNonceId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A Channels live stream, shared as the official Channels player shares\none. Its addresses are kept as given; nothing is uploaded.",
+            "properties": {
+              "authIconUrl": {
+                "default": null,
+                "description": "The host's verification icon address.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "coverUrl": {
+                "default": null,
+                "description": "The live stream's cover address.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "description": {
+                "default": null,
+                "description": "The live stream's title.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "headUrl": {
+                "default": null,
+                "description": "The host's avatar address.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "height": {
+                "default": null,
+                "description": "The cover's height in pixels.",
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "kind": {
+                "const": "channels_live",
+                "type": "string"
+              },
+              "liveId": {
+                "description": "The live stream's ID (`finderLiveID`).",
+                "type": "string"
+              },
+              "liveStatus": {
+                "default": null,
+                "description": "The live status as the player reports it.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "nickname": {
+                "default": null,
+                "description": "The host's Channels name.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "nonceId": {
+                "description": "The live stream's nonce ID (`finderNonceID`).",
+                "type": "string"
+              },
+              "objectId": {
+                "description": "The live stream's object ID (`finderObjectID`).",
+                "type": "string"
+              },
+              "text": {
+                "default": "",
+                "description": "The post text; may be empty.",
+                "type": "string"
+              },
+              "username": {
+                "description": "The host's Channels ID (`finderUsername`).",
+                "type": "string"
+              },
+              "width": {
+                "default": null,
+                "description": "The cover's width in pixels.",
+                "format": "int32",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "liveId",
+              "username",
+              "objectId",
+              "nonceId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A LiteApp page, shared as the official client shares one from its web\nview.",
+            "properties": {
+              "appId": {
+                "default": null,
+                "description": "The WeChat app ID shown as the card's source.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cover": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MomentCover"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The card's cover."
+              },
+              "kind": {
+                "const": "lite_app",
+                "type": "string"
+              },
+              "liteAppId": {
+                "description": "The LiteApp's ID.",
+                "type": "string"
+              },
+              "liteAppSource": {
+                "default": null,
+                "description": "The LiteApp source value (`<liteApp><source>`). Named apart from\nthe video kind's `source` upload ID.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "minVersion": {
+                "default": null,
+                "description": "The lowest LiteApp version that opens the page.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "path": {
+                "default": null,
+                "description": "The page path inside the LiteApp.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "query": {
+                "default": null,
+                "description": "The page's query string.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "text": {
+                "default": "",
+                "description": "The post text; may be empty.",
+                "type": "string"
+              },
+              "title": {
+                "description": "The card's title; not empty.",
+                "type": "string"
+              },
+              "url": {
+                "default": null,
+                "description": "The page's `https://` or `http://` web address.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind",
+              "title",
+              "liteAppId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "A note from Favorites, shared as the official Favorites viewer shares\none. Its items keep their Favorites addresses; only the cover is\nuploaded.",
+            "properties": {
+              "author": {
+                "default": null,
+                "description": "The note's author.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "cover": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MomentCover"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "The card's cover."
+              },
+              "editTime": {
+                "default": null,
+                "description": "When the note was last edited, in Unix seconds.",
+                "format": "int64",
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "editUser": {
+                "default": null,
+                "description": "The WeChat ID that last edited the note.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "editor": {
+                "default": null,
+                "description": "Who last edited the note.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "favoriteId": {
+                "description": "The note's Favorites ID (`favlocalid`).",
+                "format": "uint64",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "items": {
+                "description": "The note's items, at most 200.",
+                "items": {
+                  "$ref": "#/components/schemas/MomentNoteItem"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "const": "note",
+                "type": "string"
+              },
+              "text": {
+                "default": "",
+                "description": "The post text; may be empty.",
+                "type": "string"
+              },
+              "title": {
+                "description": "The note's title; not empty.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "title",
+              "favoriteId",
+              "items"
+            ],
+            "type": "object"
           }
         ]
+      },
+      "MomentCover": {
+        "additionalProperties": false,
+        "description": "A shared post's cover image: an upload, or an image address the daemon\ndownloads. Give exactly one. It is uploaded to WeChat as a photo, as the\nofficial client uploads the cover it downloads.",
+        "properties": {
+          "source": {
+            "default": null,
+            "description": "ID of an image (JPEG, PNG or BMP) uploaded with `POST /uploads`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "default": null,
+            "description": "An `https://` image address (JPEG, PNG or BMP) on a public host, of at\nmost 8 MiB. An `http://` address is fetched as `https://`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
       },
       "MomentDeletion": {
         "description": "The outcome of deleting this account's own post.",
@@ -5900,6 +6953,10 @@
               "null"
             ]
           },
+          "full": {
+            "description": "Whether the full photo or video is offered. False for a share card's\nmedia, which the official client shows only as its thumbnail: ask for\nthe thumbnail, as the full file answers `moment_media_full_not_offered`.\nA share card with no thumbnail address falls back to its full\naddress, which the image server may refuse.",
+            "type": "boolean"
+          },
           "height": {
             "description": "Height in pixels, when advertised.",
             "format": "uint32",
@@ -5934,7 +6991,8 @@
           "kind",
           "width",
           "height",
-          "durationSeconds"
+          "durationSeconds",
+          "full"
         ],
         "type": "object"
       },
@@ -5955,8 +7013,32 @@
       },
       "MomentMediaQuery": {
         "additionalProperties": false,
-        "description": "Which file of a post's photo or video.",
+        "description": "Which file of a post's photo or video, or a Channels favorite's cover or video.",
         "properties": {
+          "download": {
+            "default": null,
+            "description": "When true or `1`, respond with `Content-Disposition: attachment` for saving to disk.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "filename": {
+            "default": null,
+            "description": "Optional safe attachment basename used when `download` is enabled.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "ticket": {
+            "default": null,
+            "description": "Short-lived multi-use stream ticket from `POST /v1/accounts/{a}/media-tickets`\nfor callers that cannot send an `Authorization` header.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "variant": {
             "anyOf": [
               {
@@ -5985,6 +7067,53 @@
             "type": "string"
           }
         ]
+      },
+      "MomentNoteItem": {
+        "additionalProperties": false,
+        "description": "One item of a shared Favorites note (`<dataitem>`), with its Favorites\nCDN addresses kept as given.",
+        "properties": {
+          "dataId": {
+            "default": null,
+            "description": "Item ID (`dataid`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dataSourceId": {
+            "default": null,
+            "description": "Source item ID (`datasourceid`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "dataType": {
+            "description": "Favorites item type (`datatype`), such as 1 for text and 2 for an image.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "fields": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": {},
+            "description": "The item's values by Favorites field name, such as `datadesc`,\n`datafmt`, `cdndataurl`, `cdndatakey`, `cdnthumburl`, `cdnthumbkey`,\n`fullmd5` and `datasize`. Only the official note serializer's plain\nfields are accepted; nested records are not.",
+            "type": "object"
+          },
+          "htmlId": {
+            "default": null,
+            "description": "The note's HTML element ID (`htmlid`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dataType"
+        ],
+        "type": "object"
       },
       "MomentNotice": {
         "description": "A like, comment, reply or mention on this account's posts or comments, as\nthe profile's interaction notices hold it.",
@@ -6117,6 +7246,31 @@
         ],
         "type": "object"
       },
+      "MomentNoticeReadSyncState": {
+        "description": "Outcome of the cross-device `MomentsUnreadMsgStatus` notification after\nmarking local Moments notices read.",
+        "oneOf": [
+          {
+            "const": "not_needed",
+            "description": "No notification was needed because no notice with a positive creation\ntime is stored in the profile.",
+            "type": "string"
+          },
+          {
+            "const": "accepted",
+            "description": "WeChat accepted the `statusnotify` (opcode 7) notification.",
+            "type": "string"
+          },
+          {
+            "const": "rejected",
+            "description": "WeChat rejected the `statusnotify` notification with a nonzero service\ncode (see `serviceCode`).",
+            "type": "string"
+          },
+          {
+            "const": "failed",
+            "description": "Sending the `statusnotify` notification failed in transport or the\nupstream could not be reached. The local profile update still\nsucceeded; repeating the request will try notifying again.",
+            "type": "string"
+          }
+        ]
+      },
       "MomentNoticeReplyTo": {
         "description": "The comment a reply notice answers, as far as the notice names it.",
         "properties": {
@@ -6171,6 +7325,45 @@
         },
         "type": "object"
       },
+      "MomentNoticesRead": {
+        "description": "Result of marking stored Moments notices read (`POST /v1/accounts/{a}/moment-notices/read`).",
+        "properties": {
+          "remoteSync": {
+            "$ref": "#/components/schemas/MomentNoticeReadSyncState",
+            "description": "Whether other devices were notified via `MomentsUnreadMsgStatus`."
+          },
+          "serviceCode": {
+            "description": "WeChat's `BaseResponse` status code when the notification received a\nservice reply, or null otherwise.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "upTo": {
+            "description": "Highest notice creation time in the profile, in Unix seconds, or null\nwhen no notice with a positive timestamp is stored.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "updated": {
+            "description": "How many stored unread notices were marked read in the profile.",
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "updated",
+          "upTo",
+          "remoteSync",
+          "serviceCode"
+        ],
+        "type": "object"
+      },
       "MomentPage": {
         "description": "A page of the feed or an album, newest first.",
         "properties": {
@@ -6200,6 +7393,27 @@
           "items",
           "next",
           "notice"
+        ],
+        "type": "object"
+      },
+      "MomentPhotoSet": {
+        "additionalProperties": false,
+        "description": "A photo-set article's photos: their number and the set's cover.",
+        "properties": {
+          "count": {
+            "description": "How many photos the article has; at least 1.",
+            "format": "uint32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "cover": {
+            "$ref": "#/components/schemas/MomentCover",
+            "description": "The photo set's cover."
+          }
+        },
+        "required": [
+          "count",
+          "cover"
         ],
         "type": "object"
       },
@@ -6516,6 +7730,17 @@
           "kind": {
             "$ref": "#/components/schemas/MomentShareKind",
             "description": "What is shared."
+          },
+          "liveStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChannelsLiveStatus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Live-stream status carried on a Channels live share card, when stored."
           },
           "lowAudioUrl": {
             "description": "A song's low-bandwidth audio address, http or https.",
@@ -7564,10 +8789,10 @@
             "type": "string"
           },
           "data": {
-            "description": "Details of the event. The fields depend on `kind`; for example `message.committed` carries\n`messageId` and `threadId`."
+            "description": "Details of the event. The fields depend on `kind`: `interfaces/http/events.txt` lists them\nfor each consumer kind, and `NativeEventOf` types them in TypeScript."
           },
           "kind": {
-            "description": "Kind of event, such as `message.committed`, `message.updated`, `thread.updated`,\n`group.updated`, `operation.updated` or `send.updated`.",
+            "description": "Kind of event, such as `message.committed`, `message.updated`, `thread.updated`,\n`group.updated`, `operation.updated` or `send.updated`. `interfaces/http/events.txt` lists\nevery kind; a kind not listed there may appear in a newer daemon.",
             "type": "string"
           }
         },
@@ -8158,6 +9383,136 @@
           }
         },
         "type": "object"
+      },
+      "NativeMediaTicket": {
+        "description": "Short-lived, multi-use stream ticket bound to one media asset or Moments item.",
+        "properties": {
+          "expiresAt": {
+            "description": "RFC 3339 UTC timestamp when this ticket expires.",
+            "type": "string"
+          },
+          "ticket": {
+            "description": "64-character lowercase hexadecimal ticket passed in `?ticket=`.",
+            "type": "string"
+          },
+          "url": {
+            "description": "Relative content URL path including `?ticket=<ticket>` and variant or representation.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticket",
+          "url",
+          "expiresAt"
+        ],
+        "type": "object"
+      },
+      "NativeMediaTicketRequest": {
+        "description": "Request to issue a short-lived, multi-use media stream ticket bound to one\nmedia asset or Moments media item on this account.",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "description": "Authorize `GET`/`HEAD /v1/accounts/{a}/media/{assetId}/content`.",
+            "properties": {
+              "assetId": {
+                "description": "Media asset identifier from `/media` or `/media/lookup`.",
+                "type": "string"
+              },
+              "kind": {
+                "const": "asset",
+                "type": "string"
+              },
+              "representation": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ContentRepresentation"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Which representation to serve (`original` or `preview`). Defaults to `original`."
+              }
+            },
+            "required": [
+              "kind",
+              "assetId"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Authorize `GET`/`HEAD /v1/accounts/{a}/moments/{postId}/media/{index}/content`.",
+            "properties": {
+              "index": {
+                "description": "Zero-based media item index (`0..64`).",
+                "format": "uint",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "const": "moment",
+                "type": "string"
+              },
+              "postId": {
+                "description": "Decimal Moments post identifier.",
+                "type": "string"
+              },
+              "variant": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MomentMediaVariant"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Which variant to serve (`full` or `thumb`). Defaults to `full`."
+              }
+            },
+            "required": [
+              "kind",
+              "postId",
+              "index"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "description": "Authorize `GET`/`HEAD /v1/accounts/{a}/favorites/{favoriteId}/channels/content`.",
+            "properties": {
+              "favoriteId": {
+                "description": "Positive favorite identifier from `/favorites`.",
+                "format": "uint32",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "kind": {
+                "const": "favorite_channels",
+                "type": "string"
+              },
+              "variant": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/MomentMediaVariant"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null,
+                "description": "Which variant to serve (`full` or `thumb`). Defaults to `full`."
+              }
+            },
+            "required": [
+              "kind",
+              "favoriteId"
+            ],
+            "type": "object"
+          }
+        ]
       },
       "NativeMediaWritebackRequest": {
         "additionalProperties": false,
@@ -8882,6 +10237,14 @@
               "null"
             ]
           },
+          "folded": {
+            "default": null,
+            "description": "Saved fold setting: true when the chat is folded into \"Minimized Groups\" and false when it\nis not. Null means the profile cannot establish it.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "history": {
             "description": "How complete the saved history is. It currently always reports partial coverage and no local\nmessage count."
           },
@@ -8946,6 +10309,7 @@
           "unreadCount",
           "muted",
           "pinned",
+          "folded",
           "readStateVersion",
           "avatarMembers",
           "history"
@@ -8967,6 +10331,20 @@
         "required": [
           "id",
           "displayName"
+        ],
+        "type": "object"
+      },
+      "NativeThreadFoldRequest": {
+        "additionalProperties": false,
+        "description": "Request to fold a chat into \"Minimized Groups\" or take it out.",
+        "properties": {
+          "folded": {
+            "description": "True to fold the chat, which must be muted, and false to unfold it.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "folded"
         ],
         "type": "object"
       },
@@ -9309,6 +10687,13 @@
             "description": "The `nextCursor` of the previous page, up to 8192 characters. Send it\nwith the same query.",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "folded": {
+            "description": "Chat lists only: `true` lists only folded chats (in \"Minimized\nGroups\"), `false` only the others. A chat whose fold setting is\nunknown counts as unfolded.",
+            "type": [
+              "boolean",
               "null"
             ]
           },
@@ -10795,7 +12180,7 @@
             "type": "array"
           },
           "skippedControls": {
-            "description": "Commands this build couldn't apply and skipped as handled, by form.\nThe labels are kept for good, like the commands' raw bytes, so a later\nversion can find and apply them.",
+            "description": "Commands this build couldn't apply and skipped as handled, by form.\nRetained samples are capped at the 32 newest per command form, 512 total,\nand 30 days (owner decision 2026-12-10).",
             "items": {
               "$ref": "#/components/schemas/SkippedControlCount"
             },
@@ -14484,7 +15869,7 @@
             ]
           }
         ],
-        "summary": "Add a chat message (a text, link, location, picture or video), or a piece of text, to Favorites on WeChat. Adding the same again moves its favorite to the top.",
+        "summary": "Add a chat message (a text, link, location, picture or video) or a piece of text to Favorites on WeChat, or make a note (plain text or ordered blocks with pictures, videos and files). Adding the same message or text again moves its favorite to the top; each note is new.",
         "tags": [
           "favorites"
         ],
@@ -14674,6 +16059,350 @@
         "x-agent-wechat-sdk-response": [
           {
             "$ref": "#/components/schemas/FavoriteTagsChange"
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{a}/favorites/{id}/article": {
+      "get": {
+        "operationId": "getFavoriteArticle",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Favorite ID, from the Favorites list.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageArticle"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Read the Official Account article a saved link favorite points to, as Markdown. The daemon fetches the page with the account's web session and stores nothing.",
+        "tags": [
+          "favorites"
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/MessageArticle"
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{a}/favorites/{id}/channels/content": {
+      "get": {
+        "operationId": "getFavoriteChannelsMedia",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Favorite ID, from the Favorites list.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "The fields of this object are separate query parameters.",
+            "explode": true,
+            "in": "query",
+            "name": "momentMediaQuery",
+            "schema": {
+              "$ref": "#/components/schemas/MomentMediaQuery"
+            },
+            "style": "form"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/* or video/mp4": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "media"
+            ]
+          }
+        ],
+        "summary": "Read or stream a Channels favorite's cover image or video with Range and If-None-Match support. Accepts an Authorization: Bearer header or a short-lived ?ticket= issued by POST /v1/accounts/{a}/media-tickets.",
+        "tags": [
+          "favorites"
+        ]
+      }
+    },
+    "/v1/accounts/{a}/favorites/{id}/items/{dataId}/media": {
+      "get": {
+        "operationId": "listFavoriteItemMedia",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Favorite ID, from the Favorites list.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Data item ID inside the favorite, from `dataItems[].dataId`.",
+            "in": "path",
+            "name": "dataId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeMediaAssets"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "media"
+            ]
+          }
+        ],
+        "summary": "List the copies of one favorite item's picture, video, file or note body, using a `dataId` from the favorite's `dataItems`, and whether each file is available. Never starts a download; text items or items without CDN data list nothing.",
+        "tags": [
+          "favorites"
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/NativeMediaAssets"
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{a}/favorites/{id}/items/{dataId}/media-transfers": {
+      "post": {
+        "operationId": "startFavoriteItemMediaTransfer",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Favorite ID, from the Favorites list.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Data item ID inside the favorite, from `dataItems[].dataId`.",
+            "in": "path",
+            "name": "dataId",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavoriteMediaTransferRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MediaJob"
+                }
+              }
+            },
+            "description": "Accepted. The work continues in the background."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "media"
+            ]
+          }
+        ],
+        "summary": "Start downloading one copy of a favorite item's picture, video, file or note body. Takes no idempotency key: a repeat joins the running job or returns immediately when the asset is already available.",
+        "tags": [
+          "favorites"
+        ],
+        "x-agent-wechat-sdk-request": [
+          {
+            "$ref": "#/components/schemas/FavoriteMediaTransferRequest"
+          }
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/MediaJob"
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{a}/favorites/{id}/note": {
+      "put": {
+        "operationId": "setFavoriteNote",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Favorite ID, from the Favorites list.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FavoriteNoteInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FavoriteNoteChange"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Replace a note's text (keeping any stored pictures, videos and files) or its ordered blocks on WeChat, as WeChat's note editor saves an edit. If the note changed elsewhere (-435), saves the edit as a conflict-copy note and leaves the original untouched.",
+        "tags": [
+          "favorites"
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/FavoriteNoteChange"
           }
         ]
       }
@@ -16597,6 +18326,71 @@
         ]
       }
     },
+    "/v1/accounts/{a}/media-tickets": {
+      "post": {
+        "operationId": "createMediaTicket",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeMediaTicketRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeMediaTicket"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "media"
+            ]
+          }
+        ],
+        "summary": "Issue a short-lived, multi-use stream ticket bound to one media asset or Moments media item on this account for GET/HEAD playback or download without placing persistent bearer tokens in URLs.",
+        "tags": [
+          "media"
+        ],
+        "x-agent-wechat-sdk-request": [
+          {
+            "$ref": "#/components/schemas/NativeMediaTicketRequest"
+          }
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/NativeMediaTicket"
+          }
+        ]
+      }
+    },
     "/v1/accounts/{a}/media-writeback/repair": {
       "post": {
         "operationId": "repairMediaWriteback",
@@ -16832,7 +18626,7 @@
             ]
           }
         ],
-        "summary": "Get the cached bytes of a media asset. It supports Range and If-None-Match, and never starts a download.",
+        "summary": "Read cached media asset bytes or stream an uncached video (Channels or regular) on demand with Range, If-Range, and If-None-Match support, optional ?download=1 attachment headers, and a short-lived ?ticket= issued by POST /v1/accounts/{a}/media-tickets. Never persists partial bytes; falls back to a complete verified download only if a carrier rejects byte ranges.",
         "tags": [
           "media"
         ]
@@ -17676,6 +19470,56 @@
         ]
       }
     },
+    "/v1/accounts/{a}/moment-notices/read": {
+      "post": {
+        "operationId": "markMomentNoticesRead",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MomentNoticesRead"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read-state"
+            ]
+          }
+        ],
+        "summary": "Mark stored Moments notices read in the profile and notify other devices when notices exist. Takes no idempotency key: repeating it leaves the same state.",
+        "tags": [
+          "moments"
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/MomentNoticesRead"
+          }
+        ]
+      }
+    },
     "/v1/accounts/{a}/moments": {
       "get": {
         "operationId": "listMoments",
@@ -17927,6 +19771,65 @@
         "x-agent-wechat-sdk-response": [
           {
             "$ref": "#/components/schemas/Moment"
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{a}/moments/{id}/article": {
+      "get": {
+        "operationId": "getMomentArticle",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Moments post ID, an unsigned 64-bit number in decimal.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageArticle"
+                }
+              }
+            },
+            "description": "Success."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Read the Official Account article a stored Moments post links to, as Markdown. The daemon fetches the page with the account's web session and stores nothing.",
+        "tags": [
+          "moments"
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/MessageArticle"
           }
         ]
       }
@@ -18268,7 +20171,7 @@
             ]
           }
         ],
-        "summary": "Read a post's photo, video or thumbnail, downloading and caching it in the profile when it is not cached.",
+        "summary": "Read or stream a post's photo, video or thumbnail with Range and If-None-Match support. Accepts an Authorization: Bearer header or a short-lived ?ticket= issued by POST /v1/accounts/{a}/media-tickets.",
         "tags": [
           "moments"
         ]
@@ -19962,6 +21865,75 @@
         "x-agent-wechat-sdk-response": [
           {
             "$ref": "#/components/schemas/NativeThread"
+          }
+        ]
+      }
+    },
+    "/v1/accounts/{a}/threads/{id}/fold": {
+      "put": {
+        "operationId": "setThreadFold",
+        "parameters": [
+          {
+            "description": "Account ID or alias.",
+            "in": "path",
+            "name": "a",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Chat ID.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NativeThreadFoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NativeOperation"
+                }
+              }
+            },
+            "description": "Accepted. The work continues in the background."
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          },
+          "5XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Fold a chat into \"Minimized Groups\" or take it out. Only a muted chat can be folded (`fold_requires_mute`), and folding a pinned chat also unpins it. Repeating it sets the same state, so no Idempotency-Key is needed. A WeCom chat's change is a contact operation (`kind: contact_mutation`) with the same `action` and `targetId`.",
+        "tags": [
+          "threads"
+        ],
+        "x-agent-wechat-sdk-response": [
+          {
+            "$ref": "#/components/schemas/NativeOperation"
           }
         ]
       }

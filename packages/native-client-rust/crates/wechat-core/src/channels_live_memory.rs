@@ -406,7 +406,7 @@ pub(super) fn testing_expire_secrets(generation: &str, account: &str) {
     slot.cookies_from_join = true;
     slot.live_cookies = Some(Zeroizing::new("SENTINEL_COOKIES".into()));
     slot.ticket = Some(HeldTicket {
-        ticket: ChannelsTicket::for_tests(b"ticket"),
+        ticket: ChannelsTicket::for_tests(None),
         expires_at: Some(Instant::now() + Duration::from_secs(3600)),
     });
     slot.home_page = Some(ChannelsPage::for_tests(b"home-page"));
@@ -442,7 +442,7 @@ pub(super) fn testing_seed_span(generation: &str, account: &str, born: Instant, 
         stream_qualities: None,
     });
     slot.ticket = Some(HeldTicket {
-        ticket: ChannelsTicket::for_tests(b"ticket"),
+        ticket: ChannelsTicket::for_tests(None),
         expires_at: Some(born + Duration::from_secs(7200)),
     });
     slot.home_page = Some(ChannelsPage::for_tests(b"home-page"));

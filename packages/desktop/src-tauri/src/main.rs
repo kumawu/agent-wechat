@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod call_notifications;
 mod calls;
 mod config;
 mod credentials;
@@ -8,13 +9,16 @@ mod hub;
 mod i18n;
 #[cfg(target_os = "macos")]
 mod macos_notifications;
+mod media_stream;
 mod notification_sound;
 mod notifications;
 mod transport;
 mod updates;
+#[cfg(any(windows, test))]
+mod windows_notifications;
 
 use anyhow::{bail, Context, Result};
-use config::{Config, Connection};
+use config::{local_wanted, Config, Connection};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
@@ -36,6 +40,7 @@ pub struct Active {
     connection: Connection,
     key: Zeroizing<String>,
     http: reqwest::Client,
+    stream_cancel: CancellationToken,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -212,6 +217,7 @@ pub struct DesktopState {
     notifications: notifications::Notifications,
     calls: calls::CallManager,
     updates: updates::Updates,
+    media_stream: media_stream::MediaStreamState,
 }
 
 impl Deref for Desktop {
@@ -224,12 +230,6 @@ impl Deref for Desktop {
 /// How long an ending app waits for its hub to stop.
 #[cfg(unix)]
 const EXIT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
-/// Whether this device's hub should run: while "This device" is selected, or
-/// while another hub is selected if the user chose to keep it running.
-fn local_wanted(config: &Config) -> bool {
-    config.connections.iter().any(|connection| connection.local)
-        && (config.active.as_deref() == Some("local") || config.keep_local_hub_running)
-}
 fn stderr_indicates_profile_conflict(stderr_tail: &str) -> bool {
     let lower = stderr_tail.to_ascii_lowercase();
     [
@@ -266,16 +266,8 @@ struct Session {
     endpoint: String,
     local: bool,
     status: Option<serde_json::Value>,
-}
-impl From<&Connection> for Session {
-    fn from(value: &Connection) -> Self {
-        Self {
-            id: value.id.clone(),
-            endpoint: value.endpoint.clone(),
-            local: value.local,
-            status: None,
-        }
-    }
+    #[serde(skip_serializing_if = "Option::is_none")]
+    media_stream_base_url: Option<String>,
 }
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -304,6 +296,7 @@ impl Desktop {
         data: PathBuf,
         binaries: PathBuf,
     ) -> Self {
+        let notifications = notifications::Notifications::from_config(&config);
         Self(Arc::new(DesktopState {
             app,
             inner: Mutex::new(Inner {
@@ -321,9 +314,10 @@ impl Desktop {
             requests: Arc::new(Mutex::new(HashMap::new())),
             quit: AtomicU8::new(0),
             hub_pid: AtomicU32::new(0),
-            notifications: notifications::Notifications::default(),
+            notifications,
             calls: calls::CallManager::default(),
             updates: updates::Updates::default(),
+            media_stream: media_stream::MediaStreamState::new(),
         }))
     }
     fn clear_hub_pid(&self, expected: u32) {
@@ -955,9 +949,15 @@ impl Desktop {
             http: hub::http(&connection)?,
             connection: connection.clone(),
             key,
+            stream_cancel: self.media_stream.child_token(),
         });
-        let mut session = Session::from(&connection);
-        session.status = Some(identity);
+        let session = Session {
+            id: connection.id.clone(),
+            endpoint: connection.endpoint.clone(),
+            local: connection.local,
+            status: Some(identity),
+            media_stream_base_url: self.media_stream.base_url(),
+        };
         let local = connection.local;
         let switching_hub = {
             let mut inner = self.inner.lock().await;
@@ -969,7 +969,7 @@ impl Desktop {
             inner.config.connections.push(connection);
             inner.config.active = Some(id.into());
             inner.config.save(&self.config_file)?;
-            inner.active = Some(active);
+            media_stream::MediaStreamState::replace_active(&mut inner.active, Some(active));
             switching_hub
         };
         if switching_hub {
@@ -980,16 +980,22 @@ impl Desktop {
         }
         Ok(session)
     }
-    async fn stop_hub(&self) -> Result<()> {
+    async fn cancel_hub_work(&self) {
         self.calls.shutdown_all().await;
+        self.media_stream
+            .reset_active_streams(&mut self.inner.lock().await.active);
         for control in self.requests.lock().await.values() {
             control.cancel.cancel();
         }
+    }
+    async fn stop_hub(&self) -> Result<()> {
+        self.cancel_hub_work().await;
         self.stop_local_unlocked(StopMode::Shutdown).await
     }
     async fn stop(&self) -> Result<()> {
         self.stop_hub().await?;
-        self.inner.lock().await.active = None;
+        media_stream::MediaStreamState::replace_active(&mut self.inner.lock().await.active, None);
+        self.media_stream.shutdown();
         self.notifications.cancel.cancel();
         Ok(())
     }
@@ -1117,10 +1123,7 @@ async fn desktop_restart_local(state: State<'_, Desktop>) -> Result<Option<Sessi
             inner.config.active.as_deref() == Some("local")
         };
         if active_is_local {
-            state.calls.shutdown_all().await;
-            for control in state.requests.lock().await.values() {
-                control.cancel.cancel();
-            }
+            state.cancel_hub_work().await;
         }
         state.stop_local_unlocked(StopMode::Shutdown).await?;
         if active_is_local {
@@ -1151,10 +1154,7 @@ async fn desktop_stop_local(state: State<'_, Desktop>) -> Result<(), String> {
             .as_ref()
             .is_some_and(|active| active.connection.local);
         if active_is_local {
-            state.calls.shutdown_all().await;
-            for control in state.requests.lock().await.values() {
-                control.cancel.cancel();
-            }
+            state.cancel_hub_work().await;
         }
         state.stop_local_unlocked(StopMode::UserRequested).await
     }
@@ -1264,14 +1264,11 @@ async fn desktop_save_local(
         if next.network_enabled {
             hub::tls_files(&state.data)?;
         }
-        state.calls.shutdown_all().await;
-        for control in state.requests.lock().await.values() {
-            control.cancel.cancel();
-        }
+        state.cancel_hub_work().await;
         state.stop_local_unlocked(StopMode::Shutdown).await?;
         {
             let mut inner = state.inner.lock().await;
-            inner.active = None;
+            media_stream::MediaStreamState::replace_active(&mut inner.active, None);
             inner.config = next;
         }
         match state.activate("local").await {
@@ -1323,7 +1320,7 @@ async fn desktop_forget(state: State<'_, Desktop>, id: String) -> Result<(), Str
     let mut cleared_active = false;
     if inner.config.active.as_ref() == Some(&id) {
         inner.config.active = None;
-        inner.active = None;
+        media_stream::MediaStreamState::replace_active(&mut inner.active, None);
         cleared_active = true;
     }
     let saved = inner
@@ -1520,10 +1517,7 @@ fn request_quit(app: tauri::AppHandle) {
     });
 }
 fn show_main_window(app: &tauri::AppHandle) {
-    let app_for_clear = app.clone();
-    tauri::async_runtime::spawn(async move {
-        notifications::clear_all_call_alerts(&app_for_clear.state::<Desktop>()).await;
-    });
+    notifications::dismiss_call_alerts(app);
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -1556,13 +1550,15 @@ fn main() {
                 .parent()
                 .context("Missing executable folder")?
                 .to_owned();
-            app.manage(Desktop::new(
+            let desktop = Desktop::new(
                 Some(app.handle().clone()),
                 config,
                 config_file,
                 data,
                 binaries,
-            ));
+            );
+            media_stream::start(desktop.clone())?;
+            app.manage(desktop);
             notifications::start(app.handle().clone())?;
             updates::start(app.handle().clone());
             let show = tauri::menu::MenuItem::with_id(
@@ -1614,12 +1610,10 @@ fn main() {
             tauri::WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
+                notifications::set_window_focused(window.app_handle(), false);
             }
-            tauri::WindowEvent::Focused(true) => {
-                let app = window.app_handle().clone();
-                tauri::async_runtime::spawn(async move {
-                    notifications::clear_all_call_alerts(&app.state::<Desktop>()).await;
-                });
+            tauri::WindowEvent::Focused(focused) => {
+                notifications::set_window_focused(window.app_handle(), *focused);
             }
             _ => {}
         })

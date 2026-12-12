@@ -30,14 +30,24 @@ mod channels_tests;
 mod db;
 #[path = "sns_media.rs"]
 mod media;
+#[path = "sns_media_files.rs"]
+mod media_files;
+#[cfg(test)]
+#[path = "sns_media_files_tests.rs"]
+mod media_files_tests;
 #[path = "sns_model.rs"]
 mod model;
+#[cfg(test)]
+#[path = "sns_notices_tests.rs"]
+mod notice_tests;
 #[path = "sns_notices.rs"]
 mod notices;
 #[path = "sns_post.rs"]
 mod post;
 #[path = "sns_post_cards.rs"]
 mod post_cards;
+#[path = "sns_post_channels.rs"]
+mod post_channels;
 #[path = "sns_publish.rs"]
 mod publish;
 #[cfg(test)]
@@ -60,10 +70,12 @@ mod timeline_xml;
 
 pub use db::*;
 pub use media::*;
+pub use media_files::*;
 pub use model::*;
 pub use notices::*;
 pub use post::*;
 pub use post_cards::*;
+pub use post_channels::*;
 pub use publish::*;
 pub use reader::*;
 pub use sync::*;

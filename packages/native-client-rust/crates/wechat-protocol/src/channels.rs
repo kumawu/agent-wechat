@@ -95,12 +95,12 @@ impl Clone for ChannelsTicket {
 }
 
 impl ChannelsTicket {
-    /// A synthetic ticket for tests. Not a server credential.
+    /// Synthetic ticket for tests of code that caches or refreshes Channels tickets.
     #[doc(hidden)]
-    pub fn for_tests(bytes: &[u8]) -> Self {
+    pub fn for_tests(lifetime_seconds: Option<u64>) -> Self {
         Self {
-            ticket: Zeroizing::new(bytes.to_vec()),
-            lifetime_seconds: None,
+            ticket: Zeroizing::new(b"synthetic-channels-ticket".to_vec()),
+            lifetime_seconds,
         }
     }
 }

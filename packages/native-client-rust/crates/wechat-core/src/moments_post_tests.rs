@@ -4,6 +4,7 @@ use super::*;
 use crate::moments_post_types::{MomentContent, MomentPostRequest, MomentVisibility};
 use crate::moments_upstream::{MomentsReply, MomentsRequest};
 use std::sync::Mutex;
+use wechat_protocol::moments::ObjectOp;
 use wechat_store::{MomentPostOutcome, MomentPostPhase, Store};
 
 const BIG: u64 = 1 << 63;
@@ -50,6 +51,10 @@ struct Server {
     /// Set: the account signs out (a new logout epoch) while WeChat accepts
     /// the next post or deletion.
     sign_out_on_accept: Mutex<Option<Arc<Store>>>,
+    /// The cover addresses fetched, and the bytes each fetch returns (none:
+    /// the fetch fails).
+    covers: Mutex<Vec<String>>,
+    cover_bytes: Mutex<Option<Vec<u8>>>,
 }
 
 impl Server {
@@ -144,7 +149,7 @@ impl crate::upstream::Upstream for Server {
                 Answer::Refuse => Err(refused()),
                 Answer::Lose => bail!("reply lost"),
             },
-            MomentsRequest::DeletePost(..) => match *self.delete.lock().unwrap() {
+            MomentsRequest::ObjectOp(_, ObjectOp::Delete) => match *self.delete.lock().unwrap() {
                 Answer::Accept => {
                     self.accepted();
                     Ok(MomentsReply::ObjectOp)
@@ -184,6 +189,14 @@ impl crate::upstream::Upstream for Server {
                 bail!("unexpected Moments request")
             }
         }
+    }
+    fn download_moment_cover(&self, address: &str) -> Result<Vec<u8>> {
+        self.covers.lock().unwrap().push(address.to_owned());
+        self.cover_bytes
+            .lock()
+            .unwrap()
+            .clone()
+            .context("cover fetch failed")
     }
     fn moments_upload(
         &self,
@@ -623,7 +636,7 @@ async fn deleting_an_own_post_removes_it_and_others_are_refused() {
     let asked = server.asked.lock().unwrap().clone();
     assert!(asked
         .iter()
-        .any(|r| matches!(r, MomentsRequest::DeletePost(id) if *id == BIG + 1)));
+        .any(|r| matches!(r, MomentsRequest::ObjectOp(id, ObjectOp::Delete) if *id == BIG + 1)));
     // Then the own album's first page is read again.
     assert!(asked
         .iter()
@@ -816,6 +829,40 @@ async fn an_upload_an_unfinished_post_needs_is_not_deleted() {
     core.admit_moment_post("one", "kept", request).unwrap();
     let error = core.release_upload("one", &source).err().unwrap();
     assert!(codes::UPLOAD_IN_USE.is(&error), "{error:#}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_expired_review_releases_its_upload() {
+    let server = Arc::new(Server::default());
+    let (temporary, core) = fixture(server.clone());
+    *server.post.lock().unwrap() = Answer::Lose;
+    let request = photos(&core, &[(64, 64)]);
+    let source = request.content.sources()[0].clone();
+    let lost = post(&core, "lost", request).await;
+    assert_eq!(lost.result.phase, MomentPostPhase::NeedsReview);
+    // Waiting for review: its upload stays.
+    let error = core.release_upload("one", &source).err().unwrap();
+    assert!(codes::UPLOAD_IN_USE.is(&error), "{error:#}");
+    // Past the review window, retention expires the review; the upload is
+    // then released as `DELETE /uploads/{id}` does.
+    let old = chrono::Utc::now() - chrono::Duration::days(wechat_store::REVIEW_DAYS + 1);
+    rusqlite::Connection::open(
+        temporary
+            .path()
+            .join("data/accounts/one/agent/control.sqlite"),
+    )
+    .unwrap()
+    .execute(
+        "UPDATE operations SET updated_at=?1 WHERE id=?2",
+        [old.to_rfc3339(), lost.operation.id.clone()],
+    )
+    .unwrap();
+    let step = core
+        .store
+        .retention_step("one", wechat_store::unix_seconds(), 0)
+        .unwrap();
+    assert_eq!(step.expired_reviews, 1);
+    assert!(core.release_upload("one", &source).unwrap());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1161,7 +1208,7 @@ async fn after_the_receipt_expires_an_unlisted_own_post_is_checked_once_per_read
             .lock()
             .unwrap()
             .iter()
-            .filter(|r| matches!(r, MomentsRequest::DeletePost(..)))
+            .filter(|r| matches!(r, MomentsRequest::ObjectOp(_, ObjectOp::Delete)))
             .count()
     };
     let key = format!("moment-deleted:{}", BIG + 1);
@@ -1216,3 +1263,6 @@ async fn lists_leave_out_a_deleted_post_the_album_still_holds() {
             .deleted
     );
 }
+
+#[path = "moments_post_cards_tests.rs"]
+mod cards;

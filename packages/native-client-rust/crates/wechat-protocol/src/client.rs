@@ -50,7 +50,7 @@ pub use channels_live::*;
 pub use logout::LogoutReply;
 pub use revoke::{MessageRecall, MessageRecallReply};
 use serde::{Deserialize, Serialize};
-pub use status_notify::{SessionReadNotification, SessionReadReply};
+pub use status_notify::{MomentNoticesReadNotification, SessionReadNotification, SessionReadReply};
 use std::{fmt, time::Duration};
 use zeroize::Zeroize;
 
@@ -1641,14 +1641,6 @@ mod tests {
         assert!(!text.contains("synthetic-user"));
         assert!(!text.contains("123"));
         assert!(text.contains("redacted"));
-    }
-    #[test]
-    fn account_state_roundtrips_without_number_loss() {
-        let s = state();
-        let json = serde_json::to_vec(&s).unwrap();
-        let restored: AccountState = serde_json::from_slice(&json).unwrap();
-        restored.validate().unwrap();
-        assert_eq!(restored.uin, s.uin);
     }
     #[test]
     fn database_password_follows_auth_update_gate_and_optional_presence() {

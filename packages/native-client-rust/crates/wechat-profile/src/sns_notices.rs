@@ -1,6 +1,11 @@
-//! Reading Moments interaction notices (`SnsMessage_tmp3`).
-use crate::{ProfileError, ProfileReader, Result};
+//! Reading and marking read Moments interaction notices (`SnsMessage_tmp3`).
+use super::sync::{
+    check_notice_message_table_if_present, notice_condition, retract_condition, MAX_WRITES,
+};
+use super::MomentSyncWrite;
+use crate::{KeyFile, ProfileError, ProfileLocation, ProfileReader, Result, WriteOptions};
 use rusqlite::types::Value;
+use rusqlite::{params_from_iter, Connection, TransactionBehavior};
 
 /// Most notices one read returns.
 pub const MAX_MOMENT_NOTICES: usize = 200;
@@ -126,6 +131,61 @@ type NoticeRow = (
     Option<i64>,
 );
 
+/// The `SnsMessage_tmp3` columns a [`NoticeRow`] holds, in its order.
+const NOTICE_COLUMNS: &str = "local_id,create_time,type,feed_id,is_unread,from_username,\
+     from_nickname,to_username,content,serialized_comment_buf,serialized_ref_buf,comment_id,\
+     comment64_id,comment_flag,is_relative_me";
+
+fn notice_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<NoticeRow> {
+    Ok((
+        r.get(0)?,
+        r.get(1)?,
+        r.get(2)?,
+        r.get(3)?,
+        r.get(4)?,
+        r.get(5)?,
+        r.get(6)?,
+        r.get(7)?,
+        r.get(8)?,
+        r.get(9)?,
+        r.get(10)?,
+        r.get(11)?,
+        r.get(12)?,
+        r.get(13)?,
+        r.get(14)?,
+    ))
+}
+
+/// The notices matching `condition`, whose values are numbered from `?1`, in
+/// row order.
+fn notices_where(
+    db: &Connection,
+    condition: &str,
+    values: Vec<Value>,
+) -> Result<Vec<MomentNoticeRecord>> {
+    let sql =
+        format!("SELECT {NOTICE_COLUMNS} FROM SnsMessage_tmp3 WHERE {condition} ORDER BY local_id");
+    let mut query = db.prepare(&sql)?;
+    let rows = query
+        .query_map(params_from_iter(values), notice_row)?
+        .collect::<std::result::Result<Vec<NoticeRow>, _>>()?;
+    Ok(rows.into_iter().map(record).collect())
+}
+
+/// The notices a Moments sync reply's writes name, as the profile holds them
+/// once [`apply_moments_sync`](crate::apply_moments_sync) has written them:
+/// what a caller announces after the write.
+#[derive(Clone, Default)]
+#[non_exhaustive]
+pub struct MomentSyncNotices {
+    /// For each notice write, the stored notice it names, whether added by
+    /// this write or stored before, unless a deleted comment has marked it
+    /// deleted.
+    pub listed: Vec<MomentNoticeRecord>,
+    /// For each deleted comment, the notices it marks deleted, now or before.
+    pub removed: Vec<MomentNoticeRecord>,
+}
+
 fn record(row: NoticeRow) -> MomentNoticeRecord {
     let (id, time, kind, feed, unread, from, nick, to, content, comment, refer, cid, c64, flag, me) =
         row;
@@ -189,35 +249,124 @@ impl ProfileReader {
         }
         values.push(Value::Integer(limit as i64));
         let sql = format!(
-            "SELECT local_id,create_time,type,feed_id,is_unread,from_username,from_nickname,\
-             to_username,content,serialized_comment_buf,serialized_ref_buf,comment_id,comment64_id,\
-             comment_flag,is_relative_me FROM SnsMessage_tmp3 WHERE {} \
+            "SELECT {NOTICE_COLUMNS} FROM SnsMessage_tmp3 WHERE {} \
              ORDER BY create_time DESC,local_id DESC LIMIT ?{}",
             conditions.join(" AND "),
             values.len()
         );
         let mut query = db.prepare(&sql)?;
         let rows = query
-            .query_map(rusqlite::params_from_iter(values), |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                    r.get(6)?,
-                    r.get(7)?,
-                    r.get(8)?,
-                    r.get(9)?,
-                    r.get(10)?,
-                    r.get(11)?,
-                    r.get(12)?,
-                    r.get(13)?,
-                    r.get(14)?,
-                ))
-            })?
+            .query_map(rusqlite::params_from_iter(values), notice_row)?
             .collect::<std::result::Result<Vec<NoticeRow>, _>>()?;
         Ok(rows.into_iter().map(record).collect())
     }
+
+    /// The notices `writes` name after they were applied with
+    /// [`apply_moments_sync`](crate::apply_moments_sync): each notice write's
+    /// stored notice, found as that write finds a stored duplicate, and each
+    /// deleted comment's notices. Other writes name none. An absent `sns.db`
+    /// has none.
+    pub fn moment_sync_notices(&self, writes: &[MomentSyncWrite]) -> Result<MomentSyncNotices> {
+        if writes.len() > MAX_WRITES {
+            return Err(ProfileError::ResourceLimit);
+        }
+        let mut found = MomentSyncNotices::default();
+        let Some(db) = self.open_sns(true)? else {
+            return Ok(found);
+        };
+        for write in writes {
+            match write {
+                MomentSyncWrite::Notice(notice) => {
+                    let (condition, values) = notice_condition(notice);
+                    let condition = format!("{condition} AND coalesce(del_status,0)!=1");
+                    found.listed.extend(notices_where(&db, &condition, values)?);
+                }
+                MomentSyncWrite::RetractComment {
+                    feed_id,
+                    comment_id,
+                    comment64_id,
+                } => {
+                    let Some((condition, values)) =
+                        retract_condition(*feed_id, *comment_id, *comment64_id)
+                    else {
+                        continue;
+                    };
+                    let condition = format!("{condition} AND del_status=1");
+                    found
+                        .removed
+                        .extend(notices_where(&db, &condition, values)?);
+                }
+                MomentSyncWrite::TopItem { .. }
+                | MomentSyncWrite::DeletePost { .. }
+                | MomentSyncWrite::Mute { .. } => {}
+            }
+        }
+        Ok(found)
+    }
+}
+
+/// What [`apply_moment_notices_read`] changed in `sns/sns.db`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MomentNoticesRead {
+    /// Number of `SnsMessage_tmp3` rows whose `is_unread` changed from nonzero
+    /// to `0`.
+    pub updated: usize,
+    /// Highest `create_time` across `SnsMessage_tmp3`, in Unix seconds, or `0`
+    /// when `sns/sns.db` or `SnsMessage_tmp3` is absent, empty, or holds no
+    /// positive `create_time`.
+    pub max_create_time: u32,
+}
+
+/// Mark unread Moments notices in `sns/sns.db` (`SnsMessage_tmp3`) as read and
+/// read `MAX(create_time)` in one SQLite transaction.
+///
+/// When `up_to` is `None` or `Some(0)`, every unread row (`is_unread != 0`) is
+/// marked read, matching the official Linux 4.1.13.26 client's local mark-read
+/// and incoming `MomentsUnreadMsgStatus` with an empty or `0` cutoff. When
+/// `up_to` is `Some(cutoff)` with `cutoff > 0`, only unread rows with
+/// `create_time <= cutoff` are marked read (newer rows and rows with `NULL`
+/// `create_time` stay unchanged).
+///
+/// Writes only `sns/sns.db` in one immediate transaction and is safe to repeat.
+/// When `sns/sns.db` or `SnsMessage_tmp3` is absent, does not create it and
+/// returns [`MomentNoticesRead::default()`]. Requires exclusive ownership and a
+/// durable intent.
+pub fn apply_moment_notices_read(
+    location: &ProfileLocation,
+    keys: &KeyFile,
+    up_to: Option<u32>,
+    options: &WriteOptions,
+) -> Result<MomentNoticesRead> {
+    crate::projection::ownership(location, keys, options)?;
+    let Some(relative) = crate::writer::find_database_if_present(location, "sns.db")? else {
+        return Ok(MomentNoticesRead::default());
+    };
+    let mut db = crate::writer::open_write(location, &relative, keys, options.allow_plaintext)?;
+    if !check_notice_message_table_if_present(&db, &relative)? {
+        return Ok(MomentNoticesRead::default());
+    }
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let updated = match up_to.filter(|&cutoff| cutoff > 0) {
+        Some(cutoff) => tx.execute(
+            "UPDATE SnsMessage_tmp3 SET is_unread=0 WHERE is_unread!=0 AND create_time<=?1",
+            [i64::from(cutoff)],
+        )?,
+        None => tx.execute(
+            "UPDATE SnsMessage_tmp3 SET is_unread=0 WHERE is_unread!=0",
+            [],
+        )?,
+    };
+    let max_raw: Option<i64> =
+        tx.query_row("SELECT MAX(create_time) FROM SnsMessage_tmp3", [], |r| {
+            r.get(0)
+        })?;
+    tx.commit()?;
+    let max_create_time = match max_raw {
+        Some(value) if value > 0 => u32::try_from(value).unwrap_or(u32::MAX),
+        _ => 0,
+    };
+    Ok(MomentNoticesRead {
+        updated,
+        max_create_time,
+    })
 }

@@ -29,6 +29,8 @@ const HELPERS = new Set([
   "groupMutation",
   "stickerSubmission",
   "binaryContent",
+  "mediaTicketUrl",
+  "readArticle",
 ]);
 
 /** One entry per SDK method: the calls that exercise it. */
@@ -72,10 +74,33 @@ const CALLS = {
   contactRequests: (c) => c.contactRequests(A),
   favorites: (c) => c.favorites(A),
   favorite: (c) => c.favorite(A, 1),
+  favoriteArticle: (c) => c.favoriteArticle(A, 1),
+  favoriteChannelsMediaContent: (c) => c.favoriteChannelsMediaContent(A, 1, "thumb"),
   favoriteTags: (c) => c.favoriteTags(A),
-  addFavorite: (c) => c.addFavorite(A, { messageId: "m" }),
+  addFavorite: (c) => [
+    c.addFavorite(A, { messageId: "m" }),
+    c.addFavorite(A, { text: "t" }),
+    c.addFavorite(A, { note: { text: "n" } }),
+    c.addFavorite(A, {
+      note: {
+        blocks: [
+          { kind: "text", text: "n" },
+          { kind: "image", sourceId: "u" },
+        ],
+      },
+    }),
+  ],
   deleteFavorite: (c) => c.deleteFavorite(A, 1),
   updateFavoriteTags: (c) => c.updateFavoriteTags(A, 1, { addTags: [] }),
+  editFavoriteNote: (c) => [
+    c.editFavoriteNote(A, 1, "n"),
+    c.editFavoriteNote(A, 1, {
+      blocks: [
+        { kind: "text", text: "n" },
+        { kind: "existing", dataId: "d1" },
+      ],
+    }),
+  ],
   renameFavoriteTag: (c) => c.renameFavoriteTag(A, 1, "n"),
   deleteFavoriteTag: (c) => c.deleteFavoriteTag(A, 1),
   contactRequest: (c) => c.contactRequest(A, "r"),
@@ -94,6 +119,7 @@ const CALLS = {
   clearGroupAnnouncement: (c) => c.clearGroupAnnouncement(A, "g@chatroom"),
   setThreadMuted: (c) => c.setThreadMuted(A, "t", true),
   setThreadPinned: (c) => c.setThreadPinned(A, "t", true),
+  setThreadFolded: (c) => c.setThreadFolded(A, "t", true),
   refreshAvatar: (c) => c.refreshAvatar(A, "u"),
   avatar: (c) => c.avatar(A, "u"),
   messageCardAvatar: (c) => c.messageCardAvatar(A, "m"),
@@ -146,6 +172,8 @@ const CALLS = {
   transferMedia: (c) => c.transferMedia(A, { messageId: "m" }),
   chatHistoryItemMedia: (c) => c.chatHistoryItemMedia(A, "m", "i"),
   transferChatHistoryItemMedia: (c) => c.transferChatHistoryItemMedia(A, "i", { messageId: "m" }),
+  favoriteItemMedia: (c) => c.favoriteItemMedia(A, 1, "d"),
+  transferFavoriteItemMedia: (c) => c.transferFavoriteItemMedia(A, 1, "d", { assetId: null, quality: "best" }),
   mediaAsset: (c) => c.mediaAsset(A, "x"),
   job: (c) => c.job(A, "j"),
   cancelJob: (c) => c.cancelJob(A, "j"),
@@ -153,6 +181,7 @@ const CALLS = {
   repairMediaWriteback: (c) => c.repairMediaWriteback(A),
   mediaContentStream: (c) => c.mediaContentStream(A, "x"),
   mediaContent: (c) => c.mediaContent(A, "x"),
+  createMediaTicket: (c) => c.createMediaTicket(A, { kind: "asset", assetId: "x" }),
   markRead: (c) => c.markRead(A, "t", "v1"),
   events: (c) => c.events(A),
   ack: (c) => c.ack(A, "consumer", "5"),
@@ -178,8 +207,10 @@ const CALLS = {
   deleteContactLabel: (c) => c.deleteContactLabel(A, 7),
   moments: (c) => c.moments(A, { author: "u", limit: 5 }),
   moment: (c) => c.moment(A, "123", { refresh: true }),
+  momentArticle: (c) => c.momentArticle(A, "123"),
   momentMediaContent: (c) => c.momentMediaContent(A, "123", 0, { variant: "thumb" }),
   momentNotices: (c) => c.momentNotices(A, { unread: true, limit: 5 }),
+  markMomentNoticesRead: (c) => c.markMomentNoticesRead(A),
   likeMoment: (c) => c.likeMoment(A, "123"),
   unlikeMoment: (c) => c.unlikeMoment(A, "123"),
   commentMoment: (c) => c.commentMoment(A, "123", { text: "Nice", replyTo: "9" }, KEY),

@@ -212,6 +212,11 @@ pub struct NativeThread {
     #[serde(default)]
     #[ts(optional = nullable)]
     pub pinned: Option<bool>,
+    /// Saved fold setting: true when the chat is folded into "Minimized Groups" and false when it
+    /// is not. Null means the profile cannot establish it.
+    #[serde(default)]
+    #[ts(optional = nullable)]
+    pub folded: Option<bool>,
     /// Version of the chat's read state. Send it as `expectedVersion` when marking the chat read;
     /// the request is refused if the chat changed since.
     pub read_state_version: String,
@@ -473,6 +478,13 @@ pub struct NativeThreadPinRequest {
     /// True to pin the chat and false to unpin it.
     pub pinned: bool,
 }
+/// Request to fold a chat into "Minimized Groups" or take it out.
+#[derive(Serialize, Deserialize, TS, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeThreadFoldRequest {
+    /// True to fold the chat, which must be muted, and false to unfold it.
+    pub folded: bool,
+}
 /// Stands in for a resource that was in the list when it was first read but is no longer in the
 /// saved profile. It keeps the resource's place in the list.
 #[derive(Serialize, Deserialize, TS, schemars::JsonSchema)]
@@ -591,10 +603,11 @@ pub struct NativeEvent {
     /// Pass the last one you handled as `after` to resume.
     pub cursor: String,
     /// Kind of event, such as `message.committed`, `message.updated`, `thread.updated`,
-    /// `group.updated`, `operation.updated` or `send.updated`.
+    /// `group.updated`, `operation.updated` or `send.updated`. `interfaces/http/events.txt` lists
+    /// every kind; a kind not listed there may appear in a newer daemon.
     pub kind: String,
-    /// Details of the event. The fields depend on `kind`; for example `message.committed` carries
-    /// `messageId` and `threadId`.
+    /// Details of the event. The fields depend on `kind`: `interfaces/http/events.txt` lists them
+    /// for each consumer kind, and `NativeEventOf` types them in TypeScript.
     #[ts(type = "Record<string, unknown>")]
     pub data: Value,
     /// When the event was recorded, as an RFC 3339 time.
@@ -797,12 +810,18 @@ pub fn typescript() -> String {
         wechat_core::FavoriteLocation::decl(),
         wechat_core::FavoriteDataItem::decl(),
         wechat_core::FavoriteChatMessage::decl(),
+        wechat_core::FavoriteChannelsKind::decl(),
+        wechat_core::FavoriteChannels::decl(),
         wechat_core::Favorite::decl(),
         wechat_core::FavoriteTag::decl(),
         wechat_core::FavoriteTags::decl(),
         wechat_core::FavoriteTagName::decl(),
         wechat_core::FavoriteChangeOutcome::decl(),
         wechat_core::FavoriteChange::decl(),
+        wechat_core::FavoriteNoteBlock::decl(),
+        wechat_core::FavoriteNoteInput::decl(),
+        wechat_core::FavoriteNoteChangeOutcome::decl(),
+        wechat_core::FavoriteNoteChange::decl(),
         wechat_core::FavoriteTagAction::decl(),
         wechat_core::FavoriteTagEdit::decl(),
         wechat_core::FavoriteTagsChange::decl(),
@@ -911,6 +930,7 @@ pub fn typescript() -> String {
         NativeGroupAnnouncementRequest::decl(),
         NativeThreadNotificationsRequest::decl(),
         NativeThreadPinRequest::decl(),
+        NativeThreadFoldRequest::decl(),
         NativeTombstone::decl(),
         NativePageItem::<String>::decl(),
         NativePage::<String>::decl(),
@@ -926,6 +946,9 @@ pub fn typescript() -> String {
         crate::moments::MomentQuery::decl(),
         crate::moments::MomentMediaQuery::decl(),
         crate::moments::MomentMediaVariant::decl(),
+        crate::media::ContentRepresentation::decl(),
+        crate::media_tickets::NativeMediaTicketRequest::decl(),
+        crate::media_tickets::NativeMediaTicket::decl(),
         wechat_store::StorageCount::decl(),
         wechat_store::BlockedControlCount::decl(),
         wechat_store::SkippedControlCount::decl(),
@@ -982,6 +1005,7 @@ pub fn typescript() -> String {
         wechat_core::media_types::VideoSendQuality::decl(),
         wechat_core::media_types::ImageSendQuality::decl(),
         wechat_core::media_types::MediaTransferRequest::decl(),
+        wechat_core::media_types::FavoriteMediaTransferRequest::decl(),
         wechat_core::media_types::MediaSendRequest::decl(),
         wechat_core::media_types::MediaImagePreview::decl(),
         wechat_core::media_types::MediaAsset::decl(),
@@ -995,11 +1019,18 @@ pub fn typescript() -> String {
     let mut output=format!("// Generated from wechat-api/src/contracts.rs. Do not edit.\nexport const NATIVE_MAX_SOURCE_BYTES = {} as const;\nexport const NATIVE_MAX_ORDINARY_SOURCE_BYTES = {} as const;\nexport const NATIVE_MAX_VIDEO_SOURCE_BYTES = {} as const;\n",wechat_core::MAX_SOURCE_BYTES,wechat_core::MAX_ORDINARY_SOURCE_BYTES,wechat_core::MAX_VIDEO_SOURCE_BYTES);
     let moments = crate::moments::declarations();
     let article = crate::article::declarations();
-    for declaration in declarations.into_iter().chain(moments).chain(article) {
+    let events = crate::event_catalogue::declarations();
+    for declaration in declarations
+        .into_iter()
+        .chain(moments)
+        .chain(article)
+        .chain(events)
+    {
         output.push_str("export ");
         output.push_str(&declaration);
         output.push('\n');
     }
+    output.push_str(&crate::event_catalogue::typed_events());
     output
         .lines()
         .map(str::trim_end)

@@ -334,11 +334,9 @@ impl AsyncAccountRequest {
         /// Post to Moments, once.
         moments_post(request: &crate::moments::PostRequest) -> crate::moments::SnsObject);
     scoped!(
-        /// Unlike a Moments post or delete one of its comments, once.
+        /// Unlike a Moments post, delete one of its comments or delete this
+        /// account's own post, once.
         moments_object_op(id: u64, op: crate::moments::ObjectOp) -> ());
-    scoped!(
-        /// Delete this account's own Moments post, once.
-        moments_delete_post(id: u64) -> ());
     scoped!(
         /// Read the Moments upload routes of `getcdndns`.
         moments_cdn_routes() -> crate::moments::SnsCdnRoutes);
@@ -454,8 +452,8 @@ impl AsyncAccountRequest {
         /// Tell the server a conversation was read.
         notify_read_session(request: &crate::SessionReadNotification) -> crate::SessionReadReply);
     scoped!(
-        /// Read one contact-sync page.
-        contact_sync(cursor: &[u8], message_cursor: &[u8], continuation: bool) -> crate::contact_sync::ContactSyncBatch);
+        /// Tell other devices of this account that Moments notices were read.
+        notify_moment_notices_read(request: &crate::MomentNoticesReadNotification) -> crate::SessionReadReply);
     scoped!(
         /// Read the account's Favorites storage usage and configuration.
         favorites_info() -> crate::favorites::FavoritesInfo);
@@ -483,6 +481,9 @@ impl AsyncAccountRequest {
     scoped!(
         /// Move a Favorites item's time to `update_time`, as adding it again does. Sent once.
         favorites_touch(id: u32, update_time: u32) -> crate::favorites::FavoriteTouchReply);
+    scoped!(
+        /// Replace a Favorites item's whole XML, as an edited note is saved. Sent once.
+        favorites_edit(id: u32, xml: &str) -> crate::favorites::FavoriteEditReply);
     scoped!(
         /// Ask whether Favorites files are already on the Favorites CDN.
         favorites_check_fast_upload(checks: &[crate::favorites::FavoriteFastUploadCheck]) -> Vec<crate::favorites::FavoriteFastUploadResult>);

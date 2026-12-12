@@ -1,5 +1,114 @@
 # @agent-wechat/desktop
 
+## 4.6.2
+
+### Patch Changes
+
+- [#1236](https://github.com/thisnick/agent-wechat/pull/1236) [`055a311`](https://github.com/thisnick/agent-wechat/commit/055a311428ccab916a11a7f02026ca5e3cfec15f) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: right-align chat header action buttons again in 1:1 conversations after the clickable contact header identity button was introduced, and keep the 1:1 header avatar wrapper sized consistently on narrow screens and active call layouts.
+
+- [#1234](https://github.com/thisnick/agent-wechat/pull/1234) [`18d66cb`](https://github.com/thisnick/agent-wechat/commit/18d66cb74cc39f0aeb01c35a430942b14e17ae41) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: keep conversations scrolled to the latest messages when images load and when sending new messages by preloading thumbnail previews before swapping out the loading skeleton, avoiding a brief error flash when cached assets start loading, and mounting each pending attachment as its own scroller item instead of an always-present empty placeholder.
+
+- Updated dependencies [[`055a311`](https://github.com/thisnick/agent-wechat/commit/055a311428ccab916a11a7f02026ca5e3cfec15f), [`18d66cb`](https://github.com/thisnick/agent-wechat/commit/18d66cb74cc39f0aeb01c35a430942b14e17ae41)]:
+  - @agent-wechat/client-ui@0.14.3
+
+## 4.6.1
+
+### Patch Changes
+
+- [#1232](https://github.com/thisnick/agent-wechat/pull/1232) [`f42b509`](https://github.com/thisnick/agent-wechat/commit/f42b50935479230b86249eb442c43d653be89196) Thanks [@thisnick](https://github.com/thisnick)! - Improve macOS desktop video streaming playback smoothness, audio/video sync, and cold-start latency across chat, Moments, and Favorites:
+
+  - Replace the desktop custom `wxmedia://` scheme handler with an authenticated loopback HTTP/1.1 streaming proxy (`http://127.0.0.1:<port>/<token>/...`), keeping macOS `WKWebView`/`AVFoundation` on its native streaming HTTP pipeline without 4 MiB slice buffering or custom-scheme atom-walk storms, and cancelling upstream transfers immediately on seek or close.
+  - Deduplicate concurrent cold video probes (singleflight) and cache ephemeral `ChannelsTicket` values in memory across sequential Channels resolutions, clearing them on logout or account stop.
+  - Pipeline AES-128-ECB CDN (`/download`, `/downloadbig`, `/downloadstorage`, `/downloadstoragev4`) and Mars `cmd = 10005` Moments range reads across up to 4 concurrent slices, and stream direct-HTTPS Moments video ranges via `send_streaming_async`.
+
+- Updated dependencies [[`f42b509`](https://github.com/thisnick/agent-wechat/commit/f42b50935479230b86249eb442c43d653be89196)]:
+  - @agent-wechat/client-ui@0.14.2
+
+## 4.6.0
+
+### Patch Changes
+
+- [#1225](https://github.com/thisnick/agent-wechat/pull/1225) [`bc4e6bd`](https://github.com/thisnick/agent-wechat/commit/bc4e6bd994aeb6ff1c51147ef967a375d0091fc6) Thanks [@thisnick](https://github.com/thisnick)! - Stream both Channels and regular (non-Channels) videos on demand over HTTP Range across Chat messages, Moments, and Favorites, with consistent `HEAD`/`GET` metadata and `206 Partial Content` responses for macOS `WKWebView` and range-capable players.
+
+  - `wechat-protocol` adds pure-Rust async byte-range readers: block-aligned AES-128-ECB + PKCS#7 range probing and streaming for chat (`/download`, `/downloadbig`), Favorites (`/downloadstorage`, `/downloadstoragev4`), and WeCom (`tp_media`) videos (`media::CdnRangeProbe`, `media::RangeUnsupported`, `media::CdnClient::{probe_media_range_async, stream_media_range_async, probe_favorite_range_async, stream_favorite_range_async}`, `media::{probe_tp_media_range_async, stream_tp_media_range_async}`), plus prefix-cached ISAAC-64 range probing and streaming for regular Moments videos (`moments::SnsVideoRangeProbe`, `moments::{probe_sns_video_range_cdn, stream_sns_video_range_cdn, probe_sns_video_range_https, stream_sns_video_range_https}`). Download endpoints (`/download*`) now also surface non-zero packed CDN `retcode` values carried inside HTTP 400 replies (such as `-5103017` expiry), leaving upload endpoints unchanged.
+  - Unify Channels and regular video range planning across `/v1/accounts/{a}/media/{id}/content`, `/v1/accounts/{a}/moments/{id}/media/{index}/content`, and `/v1/accounts/{a}/favorites/{id}/channels/content` so `HEAD` and `GET` always report the same authoritative length, `Content-Type`, and `ETag`, every satisfiable `Range` request (including open-ended `bytes=0-` and non-faststart EOF `moov` seeks) returns `206 Partial Content`, and non-zero reads inside encrypted 128 KiB prefixes are served from the bounded in-memory decrypted prefix cache.
+  - Keep verified cached files served directly from disk, never write unverified partial bytes to official profile paths or the sidecar store during streaming, clear ephemeral probe/prefix caches on logout/stop/disconnect/shutdown, and fall back to a complete verified download when a carrier rejects out-of-order ranges. **Storage behavior note:** unlike earlier releases that downloaded and persisted an uncached video before playback, streaming playback does not write watched videos to `cache/Sns/` or the official/sidecar media cache unless the user explicitly saves them (Download button / `wx` CLI) or a carrier falls back to a full download; unsaved videos re-stream from the CDN on replay and stop playing once the CDN link expires.
+  - Update the client UI so Chat regular videos, Chat Channels cards, and Favorites videos stream immediately through `StreamingVideo` without waiting for a full transfer job, while explicit Download actions continue to save complete files cleanly.
+
+- Updated dependencies [[`bc4e6bd`](https://github.com/thisnick/agent-wechat/commit/bc4e6bd994aeb6ff1c51147ef967a375d0091fc6)]:
+  - @agent-wechat/client-ui@0.14.1
+
+## 4.5.0
+
+### Minor Changes
+
+- [#1201](https://github.com/thisnick/agent-wechat/pull/1201) [`9bc0f43`](https://github.com/thisnick/agent-wechat/commit/9bc0f43791094afcbd75f7efb5e1d35f76f7953c) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: read Official Account articles inside the app. A shared link to `mp.weixin.qq.com` has a **Read** action under its card, which opens the article in a reader: its title, account, author and publish time, then the body with headings, lists, quotes, code, tables, links and pictures. The daemon fetches the page and returns Markdown, as `wx messages article` does; the app never loads the page itself and shows no HTML from it. **Open original** opens the page in the browser, as the card still does. A removed article, a refusal from WeChat and a signed-out account each say so, with **Try again** where reading again can help. In the desktop app, article pictures load directly over HTTPS from WeChat's image hosts (`mmbiz.qpic.cn`, `mmbiz.qlogo.cn`) without a referrer; pictures on other hosts or that don't load are shown as links. The simulator's `receive_media` control takes `article_link`, `article_link_removed`, `article_link_refused` and `web_link`.
+
+- [#1201](https://github.com/thisnick/agent-wechat/pull/1201) [`ef73d81`](https://github.com/thisnick/agent-wechat/commit/ef73d812e4f3e14091e041e5f1c9d608cbf3409b) Thanks [@thisnick](https://github.com/thisnick)! - Add Favorites media preview/download and rich note editing, Moments Channels video playback with HTTP Range streaming, progressive image loading, unified media downloads, and matching `wx moments` CLI commands.
+
+  - **Favorites media & rich notes (`client-ui`):** Show sidebar thumbnails, photo previews and lightbox, inline video/Sight playback, file downloads, sanitized `WeNoteHtmlFile` rendering, `#1202` rich note creation/editing (`note.blocks`), and clean handling of `image_size_limit` (>25 MB).
+  - **Moments Channels & HTTP Range streaming (`wechat-protocol`, `wechat-core`, `wechat-api`, `shared`, `desktop`, `client-ui`):** Stream Moments Channels videos (including videos larger than 512 MiB) and cached Moments videos with HTTP `Range` (`206 Partial Content`), add `POST /v1/accounts/{account}/media-tickets` short-lived stream tickets, add Tauri desktop `wxmedia` Range streaming and streaming save-dialog support for media/Moments paths, and render Moments Channels posts with the shared chat `ChannelsVideoCard` and `ChannelsLiveCard`.
+  - **Progressive loading & unified downloads (`client-ui`):** Show shared minimal shimmer/spinner loading indicators, thumbnail-to-full progressive image loading, retryable failed states, and a unified download action across Chat, Favorites, and Moments (including `MediaLightbox` and post overflow `"Download"` / `"Download all"`).
+  - **CLI (`wx`):** Add `wx moments notices read`, add `wx moments download <ID>... [--output] [--format zip|dir] [--thumb] [--dry-run]` reusing the shared download bundler and exit codes, and stream `wx moments media` directly to disk (including Channels videos and covers).
+
+- [#1201](https://github.com/thisnick/agent-wechat/pull/1201) [`578ad81`](https://github.com/thisnick/agent-wechat/commit/578ad818f0cde4a7877d526340794c7eb9867cbe) Thanks [@thisnick](https://github.com/thisnick)! - Redesign Contact Details into one shared Option C1 `ContactCard` across 1:1 chats, Contacts, Group Details, OmniSearch, and Friend Requests, with thread-only controls in the 1:1 side panel (compact clickable identity card, Voice/Video, Pin, and Mute) and a clickable 1:1 chat header. Add full `#1071` contact profile metadata (What's Up, Region, Gender, Source, Added), Star and Block controls with inline Block confirmation, an accessible `Chats only` info popover, WeCom contact details (`@Company` wording, custom profile fields with safe links, remark/star/block editing, and a quiet WeCom info popover), Contacts sidebar filter chips (`All`, `Starred`, `WeCom`, `Blocked`) with Starred grouping, contact label assignment, and the Contact Labels workspace at `/{server}/{account}/contacts/labels`.
+
+- [#1201](https://github.com/thisnick/agent-wechat/pull/1201) [`da833be`](https://github.com/thisnick/agent-wechat/commit/da833bef2925171472f98504af65caa8bb4f0ea6) Thanks [@thisnick](https://github.com/thisnick)! - Add the Favorites two-pane workspace (`Chats · Contacts · Favorites`), item detail views, tags management, cloud quota bar, distraction-free new note and text snippet creation, and the chat message `Favorite` action, along with simulator Favorites support and the `isFavoritableMessage` helper in `@agent-wechat/shared`.
+
+- [#1201](https://github.com/thisnick/agent-wechat/pull/1201) [`da833be`](https://github.com/thisnick/agent-wechat/commit/da833bef2925171472f98504af65caa8bb4f0ea6) Thanks [@thisnick](https://github.com/thisnick)! - Add plain-text Favorites note editing with live validation, unchanged and unsaved-changes guards, official conflicting-edit copy navigation, and simulator support.
+
+- [#1201](https://github.com/thisnick/agent-wechat/pull/1201) [`e6dbbfe`](https://github.com/thisnick/agent-wechat/commit/e6dbbfed79b81146b1b391d296fa504fb3b3b8c0) Thanks [@thisnick](https://github.com/thisnick)! - Add Minimized Groups (folded chats) to the desktop and web client UI:
+
+  - Collapsed chats (`folded: true`) are grouped under a single **Minimized Groups** row in the chat list, positioned at the newest folded chat's timestamp below pinned threads, with a quiet muted unread dot and latest preview, and excluded from loud main unread badges.
+  - Add the `/{server}/{account}/minimized` drill-in route with a `← Minimized Groups` header, folded conversation list, empty state, and hover/context actions to move chats out of Minimized Groups, unmute, or pin.
+  - Add a **Minimize** toggle in Conversation Details below **Mute notifications** (`Pin → Mute → Minimize`), disabling Minimize with an accessible info popover when a chat is unmuted (`fold_requires_mute`) and surfacing `wecom_unpin_rejected` partial outcomes clearly.
+  - Accept `contact_mutation` receipts alongside `group_mutation` in thread preference controllers so WeCom pin, mute, and fold updates settle cleanly.
+
+- [#1201](https://github.com/thisnick/agent-wechat/pull/1201) [`35ccc9d`](https://github.com/thisnick/agent-wechat/commit/35ccc9d46dd599240aa76f295c2664dd91683031) Thanks [@thisnick](https://github.com/thisnick)! - Add the Moments workspace: feed, My Album and friend albums, post detail view, likes, threaded comments with idempotency recovery, notifications with cross-device read sync and unread badge, post composer (text, photos, video, link, article, visibility, mentions, advanced payload), Share to Moments from chat and favorites, own-post deletion, and shared media lightbox.
+
+### Patch Changes
+
+- [#1192](https://github.com/thisnick/agent-wechat/pull/1192) [`4c3b866`](https://github.com/thisnick/agent-wechat/commit/4c3b866101eaadd87551a2383a998f80dcd860a8) Thanks [@thisnick](https://github.com/thisnick)! - Add an outgoing dialing / ringback tone (**Soft Ripple**, `AgentWechatSoftDial.wav`) for direct and group conference calls:
+
+  - Generalize the in-app WebAudio call audio player (`CallSoundPlayer`) to play mutually exclusive `"incoming"` and `"dialing"` loops over a single `AudioBufferSourceNode`, preventing any overlap with the incoming ringtone.
+  - Play the dialing tone immediately when placing an outgoing direct call or starting a group conference call, and stop it on connect, first remote participant joining a conference, all conference invitees reaching a terminal non-joined state, cancel/hangup, failure/timeout/rejection, disconnect, or ownership loss.
+  - Keep `joinConference()` and mid-call `inviteMembers()` silent, respect the call speaker mute control independently of the incoming ringtone mute button, and commit the deterministic generator (`packages/desktop/scripts/generate-dial-tone.mjs`) and reference WAV rendering (`packages/desktop/src-tauri/sounds/AgentWechatSoftDial.wav`, not bundled in installers since playback runs in WebAudio).
+
+- [#1188](https://github.com/thisnick/agent-wechat/pull/1188) [`60b606d`](https://github.com/thisnick/agent-wechat/commit/60b606d5396f7cd416ae0dd7c793991910ad583a) Thanks [@thisnick](https://github.com/thisnick)! - Fix incoming-call OS notification sound and foreground/background ringtone arbitration across macOS, Windows, and Linux:
+
+  - **macOS:** Bundle a 24 s `AgentWechatSoftRingLong.wav` (8 cycles of `AgentWechatSoftRing`) via `tauri.macos.conf.json` so Notification Center plays a sustained ringtone as the sole background audio owner while respecting Focus/Do Not Disturb and System Notification Settings, dynamically check `UNNotificationSettings.soundSetting`, and fix the unbundled dev fallback sound name.
+  - **Windows:** Post native WinRT `scenario="incomingCall"` looping toasts (`ms-winsoundevent:Notification.Looping.Call`) with Answer/Decline actions for direct calls, single-play toasts with Open for group conference invitations, `ToastNotifier::Setting()` checks, and programmatic dismissal via `Hide` + `History().RemoveGroupedTagWithId()`.
+  - **Linux:** Resolve installed/root sound paths cleanly, send `sound-file`, `sound-name` (`phone-incoming-call`), `category` (`call.incoming`), critical urgency, and Answer/Decline actions when supported, and fall back to in-app WebAudio when the notification daemon does not advertise `sound`.
+  - **Cross-platform:** Upgrade group conference call alerts to use the call notification path (bypassing the 3 s message sound throttle and dismissing when invitations clear), eliminate the unfocused T=0 double-ring race with an explicit `pending` / `os` / `silent` / `app` host directive, stop `notifications_context` from clearing call alerts when unfocused, and make the **Notification sound** toggle silence unfocused background call audio as well.
+
+- [#1213](https://github.com/thisnick/agent-wechat/pull/1213) [`2e6a40b`](https://github.com/thisnick/agent-wechat/commit/2e6a40b63057ba32110c2893b10ea695618f9ac3) Thanks [@thisnick](https://github.com/thisnick)! - Keep SQLite WAL locks intact during store admission checks and stop `-shm` read-mark updates from triggering repeated validation copies (`#1209`).
+
+  - Pin admission read descriptors on `control.sqlite` and `control.sqlite-shm` for the lifetime of active SQLite connections on Unix, eliminate `try_clone()` descriptor churn, skip reopening descriptors in `Family::unchanged` and `open_prepared` while connections are open, and release unpinned handles before `connect()` so closing extra descriptors never strips POSIX `fcntl` WAL locks.
+  - Compare `-shm` using file identity, length, and the first 100 bytes (`WalIndexHdr` copies and `nBackfill`) instead of hashing the entire `-shm` file past offset 100 or failing on delayed `-shm` timestamp flushes during copy-validation, eliminating false cached-connection evictions and `500 operation_failed` copy loops.
+
+- [#1201](https://github.com/thisnick/agent-wechat/pull/1201) [`24ffb44`](https://github.com/thisnick/agent-wechat/commit/24ffb444550ab614e9725d5637539cbe3ef337e0) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: fix three WeCom (`@openim`) contact and chat bugs:
+
+  - Allow editing remarks on WeCom contacts that have a `privacyVersion` without Moments `privacy` settings, keeping Moments privacy controls hidden and settling remark saves cleanly when contact sync delivers the updated remark.
+  - Accept `contact_mutation` operation receipts for WeCom direct-chat pin and mute changes (across `awaiting_contact_sync`, already-applied no-ops, and superseded edits) while keeping strict account, target, action and state validation.
+  - Pass `groupId` when searching a WeCom (`@openim`) member from an ordinary `@chatroom` group (including from Conversation details' member list), and show a clear message when a WeCom lookup fails with `wecom_context_required`.
+
+- Updated dependencies [[`9bc0f43`](https://github.com/thisnick/agent-wechat/commit/9bc0f43791094afcbd75f7efb5e1d35f76f7953c), [`4c3b866`](https://github.com/thisnick/agent-wechat/commit/4c3b866101eaadd87551a2383a998f80dcd860a8), [`60b606d`](https://github.com/thisnick/agent-wechat/commit/60b606d5396f7cd416ae0dd7c793991910ad583a), [`ef73d81`](https://github.com/thisnick/agent-wechat/commit/ef73d812e4f3e14091e041e5f1c9d608cbf3409b), [`24ffb44`](https://github.com/thisnick/agent-wechat/commit/24ffb444550ab614e9725d5637539cbe3ef337e0), [`578ad81`](https://github.com/thisnick/agent-wechat/commit/578ad818f0cde4a7877d526340794c7eb9867cbe), [`da833be`](https://github.com/thisnick/agent-wechat/commit/da833bef2925171472f98504af65caa8bb4f0ea6), [`da833be`](https://github.com/thisnick/agent-wechat/commit/da833bef2925171472f98504af65caa8bb4f0ea6), [`58f98b5`](https://github.com/thisnick/agent-wechat/commit/58f98b5a62527482f505f29fc42628b91befdbe4), [`e6dbbfe`](https://github.com/thisnick/agent-wechat/commit/e6dbbfed79b81146b1b391d296fa504fb3b3b8c0), [`35ccc9d`](https://github.com/thisnick/agent-wechat/commit/35ccc9d46dd599240aa76f295c2664dd91683031)]:
+  - @agent-wechat/client-ui@0.14.0
+
+## 4.4.0
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @agent-wechat/client-ui@0.13.4
+
+## 4.3.0
+
+### Patch Changes
+
+- Updated dependencies []:
+  - @agent-wechat/client-ui@0.13.3
+
 ## 4.2.0
 
 ### Patch Changes

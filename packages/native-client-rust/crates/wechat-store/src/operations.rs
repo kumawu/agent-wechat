@@ -40,6 +40,17 @@ pub struct Event {
     pub data: Value,
     pub created_at: String,
 }
+impl Event {
+    /// The entry just written for `data` at sequence `seq`.
+    pub(crate) fn appended(seq: i64, data: &impl EventData, created_at: String) -> Result<Self> {
+        Ok(Self {
+            cursor: seq.to_string(),
+            kind: data.kind().as_str().into(),
+            data: serde_json::to_value(data)?,
+            created_at,
+        })
+    }
+}
 fn event_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Event> {
     let raw: String = r.get(2)?;
     Ok(Event {
@@ -60,18 +71,33 @@ pub struct Operation {
     pub created_at: String,
     pub updated_at: String,
 }
-#[derive(Debug, Clone, Serialize, Deserialize)]
+/// A text send's record, as `send.updated` reports it. TypeScript declares it
+/// once, with the routes that return it, as `NativeSendIntent`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, ts_rs::TS, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
+#[ts(rename = "NativeSendIntent")]
+#[schemars(rename = "NativeSendIntent")]
 pub struct SendIntent {
+    /// ID of the send.
     pub id: String,
+    /// ID of the account sending it.
     pub account_id: String,
+    /// ID of the chat it goes to.
     pub destination: String,
+    /// `queued`, `submitting`, `accepted`, `failed`, `needs_review` or `cancelled`.
     pub state: String,
+    /// ID the daemon gave the message when it submitted it to WeChat.
     pub client_id: String,
+    /// WeChat's ID of the message once it was accepted, as a string. Null until then.
     pub server_id: Option<String>,
+    /// ID of the saved message that represents this send, once it appears in the profile.
+    /// Omitted until then.
+    #[ts(optional)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub local_message_id: Option<String>,
+    /// Why the send failed or needs review. Null otherwise.
     pub error_code: Option<String>,
+    /// When the send was created, as an RFC 3339 time.
     pub created_at: String,
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -238,8 +264,8 @@ impl Store {
             let mut guard = db
                 .lock()
                 .map_err(|_| anyhow::anyhow!("read snapshot unavailable"))?;
-            let db = guard.as_mut().context("store is closed")?;
-            return f(db);
+            let held = guard.as_mut().context("store is closed")?;
+            return f(&mut held.db);
         }
         // Serialize sidecar operations through the store lock as well as SQLite.
         let mut guard = self.registry()?;
@@ -260,6 +286,7 @@ impl Store {
             .controls
             .lock()
             .map_err(|_| anyhow::anyhow!("control connection cache lock poisoned"))?;
+        let counted = self.counted(crate::Database::Control).for_path(&path);
         let unchanged = admitted
             .get(&path)
             .and_then(|known| known.unchanged(&path).ok())
@@ -269,57 +296,69 @@ impl Store {
         } else {
             admitted.remove(&path);
             if let Some(stale) = controls.remove(&path) {
-                Self::close_without_checkpoint(stale);
+                counted.record_control_eviction();
+                stale.close_without_checkpoint();
             }
             None
         };
-        let mut db = match cached {
+        let mut held = match cached {
             // The connection was prepared when it was opened. Only
             // `prepare_account` changes the schema version, and any change to
             // the file family since this connection's last call, from another
             // process or connection, would have failed the admission check
             // above and opened it again, so its schema is still current.
-            Some(db) => db,
+            Some(held) => held,
             None => {
-                crate::admission::open_prepared(
+                let (handles, active) = self.pinned_handles(&path);
+                let db = crate::admission::open_prepared(
                     &path,
-                    &self.counted(crate::Database::Control),
+                    &counted,
                     Some(&admitted),
+                    Some((&handles, active)),
                     ACCOUNT_SCHEMA_VERSION,
                     Self::prepare_account,
                 )?
-                .0
+                .0;
+                HeldControl { db, handles }
             }
         };
-        let result = f(&mut db);
+        let result = f(&mut held.db);
         let keep = match &result {
             Ok(_) => true,
-            Err(error) => db.is_autocommit() && !Self::is_fatal_control_error(error),
+            Err(error) => held.db.is_autocommit() && !Self::is_fatal_control_error(error),
         };
         if keep {
             // Evict before `admission::remember` so the evicted account's admission
             // snapshot is still present for `Family::unchanged` verification.
             if controls.len() >= 64 && !controls.contains_key(&path) {
                 if let Some((evicted_path, evicted)) = controls.pop_first() {
+                    counted.record_control_eviction();
                     let _ = Self::close_cached_control(&evicted_path, evicted, &mut admitted);
                 }
             }
-            if let Err(error) = crate::admission::remember(&mut admitted, &path) {
+            if let Err(error) = crate::admission::remember(
+                &mut admitted,
+                &path,
+                Some(&held.handles),
+                Some(&counted),
+            ) {
                 // On-disk family may have changed or vanished during the call; avoid
                 // checkpointing or unlinking companions before closing.
                 admitted.remove(&path);
-                Self::close_without_checkpoint(db);
+                counted.record_control_eviction();
+                held.close_without_checkpoint();
                 if result.is_ok() {
                     return Err(error);
                 }
                 return result;
             }
-            controls.insert(path, db);
+            controls.insert(path, held);
         } else {
             admitted.remove(&path);
+            counted.record_control_eviction();
             // A SQLite/I/O error or open transaction may indicate corruption or
             // mid-call tampering; avoid checkpointing or unlinking companions.
-            Self::close_without_checkpoint(db);
+            held.close_without_checkpoint();
             if wechat_platform::use_current_user_default_owner().is_err() {
                 let _ = crate::admission::reclaim_companions(&path);
             }
@@ -327,6 +366,7 @@ impl Store {
         result
     }
     pub(crate) fn prepare_account(db: &mut Connection) -> Result<()> {
+        let _suppress = crate::store_counts::suppress_sql();
         db.busy_timeout(std::time::Duration::from_secs(2))?;
         let version: i64 = db.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if !(1..=ACCOUNT_SCHEMA_VERSION).contains(&version) {
@@ -416,7 +456,11 @@ impl Store {
     }
     pub fn protected_state_exists(&self) -> Result<bool> {
         for account in self.accounts()? {
-            if self.control(&account.id,|db|Ok(db.query_row("SELECT (SELECT count(*) FROM runtime WHERE key NOT GLOB 'retention-day:*')+(SELECT count(*) FROM outbox)+(SELECT count(*) FROM apply_intents)+(SELECT count(*) FROM media_sources)+(SELECT count(*) FROM media_jobs)+(SELECT count(*) FROM media_assets)+(SELECT count(*) FROM pagination_views)+(SELECT count(*) FROM message_recalls)+(SELECT count(*) FROM outgoing_recalls)+(SELECT count(*) FROM group_mutations)+(SELECT count(*) FROM contact_mutations)+(SELECT count(*) FROM message_forwards)+(SELECT count(*) FROM moment_comments)+(SELECT count(*) FROM moment_posts)+(SELECT count(*) FROM call_sessions)+(SELECT count(*) FROM call_actions)",[],|r|r.get::<_,i64>(0))?>0))? {return Ok(true);}
+            if self.control(&account.id, |db| {
+                Ok(db.query_row(crate::prefix_sql::PROTECTED_STATE_EXISTS, [], |r| r.get(0))?)
+            })? {
+                return Ok(true);
+            }
         }
         Ok(false)
     }
@@ -483,41 +527,35 @@ impl Store {
             codes::INVALID_RUNTIME_QUERY
         );
         self.control(account, |db| {
-            let mut query = db.prepare("SELECT key,value FROM runtime WHERE substr(key,1,length(?1))=?1 ORDER BY key LIMIT ?2")?;
-            let rows = query.query_map(params![prefix, limit as i64], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            Ok(rows.collect::<rusqlite::Result<_>>()?)
+            let map_row = |row: &rusqlite::Row<'_>| Ok((row.get(0)?, row.get(1)?));
+            if let Some(end) = crate::prefix_upper_bound(prefix) {
+                let mut q = db.prepare(crate::prefix_sql::RUNTIME_PREFIX_BOUNDED)?;
+                let rows = q.query_map(params![prefix, end, limit as i64], map_row)?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            } else {
+                let mut q = db.prepare(crate::prefix_sql::RUNTIME_PREFIX_UNBOUNDED)?;
+                let rows = q.query_map(params![prefix, limit as i64], map_row)?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            }
         })
     }
     /// Queued BigXml expansion jobs, ordered oldest first, without starving behind backoff keys.
     pub fn big_xml_jobs(&self, account: &str) -> Result<Vec<(String, Vec<u8>)>> {
         self.control(account, |db| {
-            let mut query = db.prepare(
-                "SELECT key,value FROM runtime WHERE substr(key,1,15)='big-xml-expand:' ORDER BY rowid LIMIT 1000",
-            )?;
+            let mut query = db.prepare(crate::prefix_sql::BIG_XML_JOBS)?;
             let rows = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
             Ok(rows.collect::<rusqlite::Result<_>>()?)
         })
     }
-    pub fn append_event(&self, id: &str, kind: &str, data: &Value) -> Result<Event> {
+    /// Appends one event to the account's log and trims the log.
+    pub fn append_event(&self, id: &str, data: &impl EventData) -> Result<Event> {
         self.control(id, |db| {
             let tx = db.transaction()?;
-            let seq: i64 =
-                tx.query_row("SELECT COALESCE(MAX(sequence),0)+1 FROM events", [], |r| {
-                    r.get(0)
-                })?;
             let now = chrono::Utc::now().to_rfc3339();
-            tx.execute(
-                "INSERT INTO events VALUES(?1,?2,?3,?4)",
-                params![seq, kind, serde_json::to_string(data)?, now],
-            )?;
+            let seq = crate::insert_event(&tx, data, &now)?;
             crate::trim_events(&tx)?;
             tx.commit()?;
-            Ok(Event {
-                cursor: seq.to_string(),
-                kind: kind.into(),
-                data: data.clone(),
-                created_at: now,
-            })
+            Event::appended(seq, data, now)
         })
     }
     pub fn events(&self, id: &str, after: i64, limit: usize) -> Result<Vec<Event>> {
@@ -557,8 +595,8 @@ impl Store {
         self.control(&op.account_id,|db|{
             let tx=db.transaction()?;
             let changed=tx.execute("INSERT INTO operations VALUES(?1,?2,?3,?4,?5,?6) ON CONFLICT(id) DO UPDATE SET state=excluded.state,result_json=excluded.result_json,updated_at=excluded.updated_at WHERE operations.state NOT IN ('cancelled','succeeded','failed','expired','rejected','needs_login','needs_review') OR operations.state=excluded.state",params![op.id,op.kind,op.state,serde_json::to_string(&op.result)?,op.created_at,op.updated_at])?;
-            if changed==1 {
-                tx.execute("INSERT INTO events(kind,data_json,created_at)VALUES('operation.updated',?1,?2)",params![serde_json::to_string(&serde_json::json!({"id":op.id,"state":op.state,"kind":op.kind}))?,op.updated_at])?;
+            if changed == 1 && OperationKind::name_announces(&op.kind, &op.state) {
+                crate::insert_event(&tx, &OperationUpdatedEvent::of(op), &op.updated_at)?;
                 crate::trim_events(&tx)?;
             }
             tx.commit()?;Ok(())
@@ -582,12 +620,20 @@ impl Store {
                 rows.collect::<rusqlite::Result<Vec<_>>>()?
             };
             let now = chrono::Utc::now().to_rfc3339();
+            let mut wrote_event = false;
             for (id, kind) in &rows {
                 tx.execute("UPDATE operations SET state='failed',result_json=?1,updated_at=?2 WHERE id=?3", params![serde_json::to_string(&serde_json::json!({"code":"operation_interrupted","stagedDataRetained":true}))?,now,id])?;
-                if kind == "login" {
+                let parsed = OperationKind::from_name(kind);
+                if parsed == Some(OperationKind::Login) {
                     tx.execute("DELETE FROM runtime WHERE key=?1", [format!("qr:{id}")])?;
                 }
-                tx.execute("INSERT INTO events(kind,data_json,created_at)VALUES('operation.updated',?1,?2)", params![serde_json::to_string(&serde_json::json!({"id":id,"kind":kind,"state":"failed"}))?,now])?;
+                if parsed.is_none_or(|kind| kind.announces("failed")) {
+                    crate::insert_event(&tx, &OperationUpdatedEvent::new(id, kind, "failed"), &now)?;
+                    wrote_event = true;
+                }
+            }
+            if wrote_event {
+                crate::trim_events(&tx)?;
             }
             tx.commit()?;
             Ok(rows.len())
@@ -648,13 +694,7 @@ impl Store {
                 params![id, key, hash, destination, encrypted, client_id, now],
             )?;
             let intent = read_send(&tx, account, &id)?;
-            tx.execute(
-                "INSERT INTO events(kind,data_json,created_at)VALUES('send.updated',?1,?2)",
-                params![
-                    serde_json::to_string(&intent)?,
-                    chrono::Utc::now().to_rfc3339()
-                ],
-            )?;
+            crate::insert_event_now(&tx, &SendUpdatedEvent::Text(intent.clone()))?;
             crate::trim_events(&tx)?;
             tx.commit()?;
             Ok((intent, true))
@@ -696,7 +736,7 @@ impl Store {
             let tx=db.transaction()?;
             tx.execute("UPDATE outbox SET state=?2,server_id=COALESCE(?3,server_id),error_code=?4 WHERE id=?1 AND state!='cancelled'",params![id,state,server_id,error])?;
             let intent=read_send(&tx,account,id)?;
-            tx.execute("INSERT INTO events(kind,data_json,created_at)VALUES('send.updated',?1,?2)",params![serde_json::to_string(&intent)?,chrono::Utc::now().to_rfc3339()])?;
+            crate::insert_event_now(&tx, &SendUpdatedEvent::Text(intent.clone()))?;
             crate::trim_events(&tx)?;
             tx.commit()?;Ok(intent)
         })
@@ -765,6 +805,13 @@ impl Store {
             stream,
             origin,
         } = staged;
+        debug_assert!(
+            matches!(
+                stream,
+                "message" | "contact" | "openim" | "stickers" | "sticker_packs" | "moments"
+            ),
+            "unknown apply_intents stream `{stream}`; update APPLY_INTENT_STREAMS_SQL"
+        );
         let cursor_key = match stream {
             "contact" => "contact-received-cursor",
             "openim" => "openim-received-cursor",
@@ -785,20 +832,17 @@ impl Store {
     }
     pub fn pending_reads(&self, account: &str) -> Result<usize> {
         self.control(account, |db| {
-            Ok(db.query_row(
-                "SELECT count(*) FROM runtime WHERE key LIKE 'read-pending:%'",
-                [],
-                |r| r.get::<_, i64>(0),
-            )? as usize)
+            Ok(
+                db.query_row(crate::prefix_sql::PENDING_READS, [], |r| r.get::<_, i64>(0))?
+                    as usize,
+            )
         })
     }
     pub fn pending_sync_count(&self, account: &str) -> Result<usize> {
         self.control(account, |db| {
-            Ok(db.query_row(
-                "SELECT count(*) FROM apply_intents WHERE state!='projected'",
-                [],
-                |r| r.get::<_, i64>(0),
-            )? as usize)
+            Ok(db.query_row(crate::queries::PENDING_SYNC_COUNT, [], |r| {
+                r.get::<_, i64>(0)
+            })? as usize)
         })
     }
     pub fn block_sync(&self, account: &str, id: &str) -> Result<()> {
@@ -810,11 +854,9 @@ impl Store {
     /// Sync batches held back by a command that couldn't be applied.
     pub fn blocked_sync_count(&self, account: &str) -> Result<usize> {
         self.control(account, |db| {
-            Ok(db.query_row(
-                "SELECT count(*) FROM apply_intents WHERE state='blocked'",
-                [],
-                |r| r.get::<_, i64>(0),
-            )? as usize)
+            Ok(db.query_row(crate::queries::BLOCKED_SYNC_COUNT, [], |r| {
+                r.get::<_, i64>(0)
+            })? as usize)
         })
     }
     /// Make blocked batches pending again. Counted under the caller's line.
@@ -822,12 +864,8 @@ impl Store {
     #[track_caller]
     pub fn retry_blocked(&self, account: &str) -> Result<()> {
         self.control(account, |db| {
-            let sql = "SELECT EXISTS(SELECT 1 FROM apply_intents WHERE state='blocked')";
-            if db.query_row(sql, [], |r| r.get(0))? {
-                db.execute(
-                    "UPDATE apply_intents SET state='pending' WHERE state='blocked'",
-                    [],
-                )?;
+            if db.query_row(crate::queries::HAS_BLOCKED_SYNC, [], |r| r.get(0))? {
+                db.execute(crate::queries::RETRY_BLOCKED_SYNC, [])?;
             }
             Ok(())
         })
@@ -1170,17 +1208,13 @@ mod tests {
     #[test]
     fn events_are_once_only_and_acknowledgements_are_separate() {
         let (_t, store) = setup();
+        let push = |data: Value| Diagnostic::new(EventKind::AccountPush, data);
         assert!(store
-            .append_event_once(
-                "test",
-                "source",
-                "message.committed",
-                &serde_json::json!({"messageId":"synthetic"})
-            )
+            .append_event_once("test", "source", &push(serde_json::json!({"n":1})))
             .unwrap()
             .is_some());
         assert!(store
-            .append_event_once("test", "source", "message.committed", &Value::Null)
+            .append_event_once("test", "source", &push(Value::Null))
             .unwrap()
             .is_none());
         assert_eq!(store.events("test", 0, 100).unwrap().len(), 1);
@@ -1198,10 +1232,8 @@ mod tests {
             .control("test", |db| {
                 let tx = db.transaction()?;
                 for n in 1..=limit + 5 {
-                    tx.execute(
-                        "INSERT INTO events VALUES(?1,'account.push',?2,'2026-01-01T00:00:00+00:00')",
-                        params![n, format!("{{\"n\":{n}}}")],
-                    )?;
+                    let data = Diagnostic::new(EventKind::AccountPush, serde_json::json!({"n":n}));
+                    crate::insert_event(&tx, &data, "2026-01-01T00:00:00+00:00")?;
                 }
                 crate::trim_events(&tx)?;
                 tx.commit()?;

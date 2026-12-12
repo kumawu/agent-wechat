@@ -97,8 +97,10 @@ impl Core {
         self.store.append_event_once(
             account,
             &format!("blocked:{id}"),
-            "projection.blocked",
-            &json!({"batchId":id,"stream":"openim","commands":blockers}),
+            &wechat_store::Diagnostic::new(
+                wechat_store::EventKind::ProjectionBlocked,
+                json!({"batchId":id,"stream":"openim","commands":blockers}),
+            ),
         )?;
         Ok(Some(
             json!({"batchId":id,"stream":"openim","commands":blockers}),
@@ -165,8 +167,12 @@ impl Core {
         self.store.append_event_once(
             account,
             &format!("openim-contact:{receipt}"),
-            "contact.updated",
-            &json!({"contactId":contact,"relationship":event,"source":"openim","origin":origin}),
+            &crate::ContactUpdatedEvent {
+                origin: Some(origin.to_owned()),
+                relationship: Some(event.to_owned()),
+                source: Some(crate::ContactChangeSource::Openim),
+                ..crate::ContactUpdatedEvent::of(&contact)
+            },
         )?;
         self.store.put_runtime(account, receipt, b"1")?;
         Ok(())
@@ -209,8 +215,11 @@ impl Core {
             self.store.append_event_once(
                 account,
                 &key,
-                "thread.updated",
-                &json!({"threadId":record.username,"origin":"contact_sync","refetchRequired":true}),
+                &crate::ThreadUpdatedEvent {
+                    origin: Some("contact_sync".into()),
+                    refetch_required: Some(true),
+                    ..crate::ThreadUpdatedEvent::of(&record.username)
+                },
             )?;
             if let Some(receipt) = receipt {
                 self.store
@@ -393,7 +402,7 @@ impl Core {
         jobs: Vec<(String, Vec<u8>)>,
         mut permit: Option<&mut crate::account_network::AccountNetworkPermit>,
     ) -> Result<usize> {
-        if jobs.is_empty() || self.upstream.kind() == crate::upstream::UpstreamKind::Simulator {
+        if jobs.is_empty() || !self.upstream.answers_openim() {
             return Ok(0);
         }
         let now = chrono::Utc::now().timestamp();
@@ -402,11 +411,8 @@ impl Core {
             let Ok(mut job) = self.open_openim_job(account, &key, &sealed) else {
                 // A record this build can't read never blocks the queue.
                 self.store.clear_runtime(account, &key)?;
-                self.store.append_event(
-                    account,
-                    "contacts.openim_job",
-                    &json!({"state":"unreadable"}),
-                )?;
+                self.count_sync(crate::SyncWork::OpenImJobFailed);
+                eprintln!("[wechat-openim] dropped unreadable job record");
                 continue;
             };
             if job.epoch != self.store.runtime(account, "logout-epoch")? {
@@ -424,7 +430,7 @@ impl Core {
             }
             job.attempts = job.attempts.saturating_add(u8::from(result.is_err()));
             if let Err(error) = &result {
-                self.record_openim_job_failure(account, &job, error)?;
+                self.record_openim_job_failure(&job, error);
             }
             if result.is_ok() || job.attempts >= MAX_ATTEMPTS {
                 self.finish_openim_job(account, &key, &job.work, now)?;
@@ -447,12 +453,7 @@ impl Core {
 
     /// Record a failed WeCom job with its kind and WeChat's code, never the
     /// person, so a stuck lookup or label fetch can be seen.
-    fn record_openim_job_failure(
-        &self,
-        account: &str,
-        job: &OpenImJob,
-        error: &anyhow::Error,
-    ) -> Result<()> {
+    fn record_openim_job_failure(&self, job: &OpenImJob, error: &anyhow::Error) {
         let kind = match job.work {
             OpenImWork::Lookup { .. } => "lookup",
             OpenImWork::Labels { .. } => "labels",
@@ -469,12 +470,12 @@ impl Core {
         } else {
             "retrying"
         };
-        self.store.append_event(
-            account,
-            "contacts.openim_job",
-            &json!({"work":kind,"state":state,"attempts":job.attempts,"serviceCode":code,"error":wechat_error::ErrorCode::of(error).map(|code| code.to_string())}),
-        )?;
-        Ok(())
+        self.count_sync(crate::SyncWork::OpenImJobFailed);
+        eprintln!(
+            "[wechat-openim] job work={kind} state={state} attempts={} service_code={code:?} error={:?}",
+            job.attempts,
+            wechat_error::ErrorCode::of(error).map(|code| code.as_str()),
+        );
     }
 
     fn open_openim_job(&self, account: &str, key: &str, sealed: &[u8]) -> Result<OpenImJob> {

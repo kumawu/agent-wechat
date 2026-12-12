@@ -15,10 +15,14 @@ mod label_edits;
 mod marks;
 #[path = "contact_mutation.rs"]
 mod mutation;
+#[path = "contact_rechecks.rs"]
+mod rechecks;
 #[path = "contact_wecom.rs"]
 mod wecom;
 #[path = "contact_wecom_edits.rs"]
 mod wecom_edits;
+#[path = "contact_wecom_fold.rs"]
+mod wecom_fold;
 pub use mutation::ContactMutation;
 pub use mutation::ContactUpdate;
 use mutation::{Attempt, Receipts};
@@ -606,6 +610,7 @@ impl Core {
         if let Some(row) = old {
             let flag = match row.raw_fields.get("flag") {
                 Some(wechat_profile::SqlValue::Integer(n)) => n.parse::<u32>()?,
+                Some(wechat_profile::SqlValue::Null) => 0,
                 _ => bail!(codes::CONTACT_FLAGS_UNRESOLVED),
             };
             let mut fields = wechat_profile::RawFields::new();
@@ -634,8 +639,11 @@ impl Core {
         self.store.append_event_once(
             account,
             &format!("contact-delete:{receipt}"),
-            "contact.updated",
-            &json!({"contactId":username,"relationship":"removed","origin":origin}),
+            &crate::ContactUpdatedEvent {
+                origin: Some(origin.to_owned()),
+                relationship: Some("removed".into()),
+                ..crate::ContactUpdatedEvent::of(username)
+            },
         )?;
         self.store.put_runtime(account, receipt, b"1")?;
         Ok(true)
@@ -713,8 +721,13 @@ impl Core {
         self.store.append_event_once(
             account,
             &format!("friend-message-event:{receipt}"),
-            "friend_request.updated",
-            &json!({"requestId":request_id(&stage.row.username),"source":"remote_sync"}),
+            &crate::FriendRequestUpdatedEvent {
+                action: None,
+                contact_id: None,
+                operation_id: None,
+                request_id: Some(request_id(&stage.row.username)),
+                source: Some("remote_sync".into()),
+            },
         )?;
         if let Some((username, ticket)) = wecom_lookup {
             if self

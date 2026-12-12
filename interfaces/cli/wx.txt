@@ -296,10 +296,15 @@ wx chats | - | Find chats and change their read state and settings
 wx chats find | - | Find chats matching a name or ID
 wx chats find --kind | takes <KIND> | Only find chats of this kind: direct, group or system
 wx chats find <QUERY> | position 1, required | Name or ID text to search for
+wx chats fold | - | Fold a muted chat into "Minimized Groups"; a pinned chat is also unpinned
+wx chats fold --detach | switch | Return as soon as the work is queued instead of waiting for it
+wx chats fold --wait | takes <WAIT>, default 30 | Seconds to wait for completion; the work keeps running after the wait ends
+wx chats fold <ID> | position 1, required | Chat ID from wx chats list
 wx chats get | - | Show one chat and its current read-state version
 wx chats get <ID> | position 1, required | Chat ID from wx chats list
 wx chats list | - | List chats with optional pagination and kind filtering
 wx chats list --cursor | takes <CURSOR> | Continue from the next-page cursor of the previous result
+wx chats list --folded | takes <FOLDED>, values true|false | Only list folded chats (true) or only the others (false)
 wx chats list --kind | takes <KIND> | Only list chats of this kind: direct, group or system
 wx chats list --limit | takes <LIMIT> | Return at most this many items
 wx chats mute | - | Mute a direct chat or group
@@ -315,6 +320,10 @@ wx chats pin <ID> | position 1, required | Chat ID from wx chats list
 wx chats read | - | Mark the whole chat read using its current read-state version
 wx chats read --expected-version | required, takes <EXPECTED_VERSION> | Read-state version from wx chats get; refused if the chat changed since
 wx chats read <ID> | position 1, required | Chat ID from wx chats list
+wx chats unfold | - | Take a chat out of "Minimized Groups"
+wx chats unfold --detach | switch | Return as soon as the work is queued instead of waiting for it
+wx chats unfold --wait | takes <WAIT>, default 30 | Seconds to wait for completion; the work keeps running after the wait ends
+wx chats unfold <ID> | position 1, required | Chat ID from wx chats list
 wx chats unmute | - | Unmute a direct chat or group
 wx chats unmute --detach | switch | Return as soon as the work is queued instead of waiting for it
 wx chats unmute --wait | takes <WAIT>, default 30 | Seconds to wait for completion; the work keeps running after the wait ends
@@ -462,9 +471,9 @@ wx contacts sync | - | Refresh the catalog from WeChat
 wx contacts sync --detach | switch | Return as soon as the work is queued instead of waiting for it
 wx contacts sync --wait | takes <WAIT>, default 30 | Seconds to wait for completion; the work keeps running after the wait ends
 wx daemon | - | Start, restart, inspect, stop or install the local background daemon
-wx daemon doctor | - | Check a local daemon's data folder, databases and runtime health without modifying databases
+wx daemon doctor | - | Check a local daemon's data folder, databases and runtime health, and preview or apply store trims
 wx daemon doctor --all | switch | Run the full check suite on every discovered local daemon data folder
-wx daemon doctor --fix | switch | Apply only clearly safe fixes, such as removing a stale process.json for a dead process
+wx daemon doctor --fix | switch | Apply safe offline fixes while the daemon is stopped: remove a stale daemon/process.json for a dead process, and trim healthy account control.sqlite stores (all retention rules with no hourly budget plus VACUUM). Refuses if the daemon is running. Never deletes .sqlite-recovery-* backups, official profile files, or damaged databases
 wx daemon install | - | Install and enable a Linux systemd user service for the local daemon
 wx daemon install --dry-run | switch | Print the rendered systemd unit without writing or enabling it
 wx daemon install --yes | switch | Install and enable the user service without prompting for confirmation
@@ -500,9 +509,24 @@ wx events watch | - | Stream new events, optionally saving a resume cursor
 wx events watch --after | takes <AFTER> | Start after this event cursor, such as the last one you processed. Without it, the watch resumes from --cursor-file or starts from the newest event
 wx events watch --cursor-file | takes <CURSOR_FILE> | Save the last event cursor to this private file and resume from it next time
 wx favorites | - | Read saved Favorites and their tags; add chat messages, remove favorites and change tags
-wx favorites add | - | Add a chat message (a text, link, location, picture or video), or a piece of text with --text, to Favorites on WeChat. Adding the same again moves its favorite to the top
+wx favorites add | - | Add a chat message (a text, link, location, picture or video) or a piece of text with --text to Favorites on WeChat, or make a note with --note, --image, --video, --file or --from-message (files up to 200 MiB; large files can make the request take minutes). Adding the same message or text again moves its favorite to the top; each note is new
+wx favorites add --file | takes <PATH>, repeatable | Upload this local file and insert it into the note in argument order. Repeat for more
+wx favorites add --from-message | takes <MESSAGE_ID>, repeatable | Insert a picture, video or file from this chat message ID into the note in argument order. Repeat for more
+wx favorites add --image | takes <PATH>, repeatable | Upload this local picture and insert it into the note in argument order. Repeat for more
+wx favorites add --note | takes <NOTE>, repeatable | Add text to the note: each line is a paragraph. Repeat with media flags in the order they appear in the note. Each add makes a new note
 wx favorites add --text | takes <TEXT> | Save this text as a favorite of its own, from no chat
-wx favorites add <MESSAGE_ID> | position 1 | Message ID from wx messages list --json (the id field). Leave out when giving --text
+wx favorites add --video | takes <PATH>, repeatable | Upload this local video and insert it into the note in argument order. Repeat for more
+wx favorites add <MESSAGE_ID> | position 1 | Message ID from wx messages list --json (the id field). Leave out when giving --text or note flags
+wx favorites article | - | Print the Official Account article a link favorite points to, as Markdown. The daemon fetches the page with the account's web session; only mp.weixin.qq.com links are read
+wx favorites article <FAVORITE_ID> | position 1, required | Favorite ID from wx favorites list
+wx favorites download | - | Download all attachments and Channels media from one or more stored favorites as a raw file, ZIP archive or extracted directory (for a note, includes its pictures, videos, files and note body). Use wx favorites media for a single attachment; --detach is not available here yet (use wx favorites media --detach for one attachment)
+wx favorites download --cached-only | switch | Use only copies the daemon has already saved; never start a transfer
+wx favorites download --dry-run | switch | Preview included files, kinds, advertised sizes and states without retrieving media or writing files
+wx favorites download --format | takes <FORMAT>, default zip, values zip|dir | Output format for multi-item downloads: zip archive (default) or extracted directory
+wx favorites download --output | takes <PATH> | Save the downloaded file, archive or directory to this new path; existing paths are not overwritten
+wx favorites download --standard | switch | Prefer a smaller copy when offered (thumbnail or cover for pictures, videos, sights and Channels favorites); otherwise download the original
+wx favorites download --wait | takes <SECONDS>, default 60 | Seconds to wait for media retrieval before returning; work continues after the wait ends
+wx favorites download <FAVORITE_ID> | position 1, required, repeatable | One or more favorite IDs from wx favorites list
 wx favorites get | - | Get one favorite with the fields of its type
 wx favorites get <ID> | position 1, required | Favorite ID from favorites list
 wx favorites list | - | List favorites, newest change first, and start reading changes from WeChat in the background
@@ -510,11 +534,25 @@ wx favorites list --cursor | takes <CURSOR> | Continue from the nextCursor of th
 wx favorites list --limit | takes <LIMIT> | How many favorites to show, from 1 to 200 (default 50)
 wx favorites list --tag | takes <TAG> | Only favorites with this tag, by name or ID
 wx favorites list --type | takes <TYPE> | Only favorites of this type, such as text, image, link, file, location or chat_history
+wx favorites media | - | Retrieve one favorite attachment, note body, or Channels cover/video, or report its availability
+wx favorites media --cached-only | switch | Use only a copy the daemon has already saved; never start a download
+wx favorites media --detach | switch | Return as soon as the work is queued instead of waiting for it
+wx favorites media --item | takes <DATA_ID> | Data item ID inside the favorite, from wx favorites get --json (optional when the favorite has only one attachment or is a Channels favorite)
+wx favorites media --output | takes <FILE> | Save the attachment to this new file; an existing file is not overwritten
+wx favorites media --quality | takes <QUALITY>, default best, values best|thumbnail|original | Copy to retrieve: pictures, videos, sights and Channels favorites offer thumbnail (cover) and original; files and note bodies offer original. best picks the best available
+wx favorites media --wait | takes <WAIT>, default 20 | Seconds to wait for the download; it keeps running after the wait ends
+wx favorites media <FAVORITE_ID> | position 1, required | Favorite ID from wx favorites list
 wx favorites remove | - | Remove favorites on WeChat, one request each, stopping at the first that fails
 wx favorites remove <IDS> | position 1, required, repeatable | Favorite IDs from favorites list
-wx favorites set | - | Add tags to a favorite and remove tags from it on WeChat, in one request
+wx favorites set | - | Add tags to a favorite and remove tags from it on WeChat, in one request, or edit a note with --note, --keep, --image, --video, --file or --from-message (files up to 200 MiB; large files can make the request take minutes)
 wx favorites set --add-tag | takes <NAME_OR_ID>, repeatable | Add this tag, by name or ID; a name no tag has creates the tag (at most 28 characters). Repeat for more
+wx favorites set --file | takes <PATH>, repeatable | Upload this local file and insert it into the note in argument order. Repeat for more. Not together with tags
+wx favorites set --from-message | takes <MESSAGE_ID>, repeatable | Insert a picture, video or file from this chat message ID into the note in argument order. Repeat for more. Not together with tags
+wx favorites set --image | takes <PATH>, repeatable | Upload this local picture and insert it into the note in argument order. Repeat for more. Not together with tags
+wx favorites set --keep | takes <DATA_ID>, repeatable | Keep this existing attachment from the note in argument order, by its dataId from wx favorites get --json. Repeat for more. Not together with tags
+wx favorites set --note | takes <NOTE>, repeatable | Replace the note's text (when only --note flags are given, they are joined with newlines and stored pictures, videos and files are kept), or add a text block in argument order with --keep or media flags. Not together with tags. Exit 0 also covers outcome conflict_copy, where the note changed elsewhere and the edit was saved as a new note instead: check outcome
 wx favorites set --remove-tag | takes <NAME_OR_ID>, repeatable | Remove this tag, by name or ID; removing a tag from its last favorite deletes it. Repeat for more
+wx favorites set --video | takes <PATH>, repeatable | Upload this local video and insert it into the note in argument order. Repeat for more. Not together with tags
 wx favorites set <ID> | position 1, required | Favorite ID from favorites list
 wx favorites tags | - | Read, rename and remove Favorites tags
 wx favorites tags list | - | List Favorites tags with how many favorites carry each
@@ -767,6 +805,8 @@ wx messages watch | - | Stream message events, optionally saving a resume cursor
 wx messages watch --after | takes <AFTER> | Start after this event cursor, such as the last one you processed. Without it, the watch resumes from --cursor-file or starts from the newest event
 wx messages watch --cursor-file | takes <CURSOR_FILE> | Save the last event cursor to this private file and resume from it next time
 wx moments | - | Read the Moments feed, albums, posts and notices, save their photos and videos, like or comment on posts, and post and delete your own posts
+wx moments article | - | Print the Official Account article a Moments post links to, as Markdown. The daemon fetches the page with the account's web session; only mp.weixin.qq.com links are read
+wx moments article <POST_ID> | position 1, required | Post ID from wx moments list
 wx moments comment | - | Comment on a post, or reply to one of its comments. It is sent once: retry with the printed idempotency key, never without it
 wx moments comment --detach | switch | Return as soon as the work is queued instead of waiting for it
 wx moments comment --idempotency-key | takes <IDEMPOTENCY_KEY> | Reuse this key when retrying so the daemon applies the request only once
@@ -776,6 +816,12 @@ wx moments comment <ID> | position 1, required | Post ID from wx moments list
 wx moments comment <TEXT> | position 2, required | Comment text
 wx moments delete | - | Delete one of your own posts. Deleting it again leaves it deleted
 wx moments delete <ID> | position 1, required | Post ID from wx moments list
+wx moments download | - | Download all photos or videos from one or more Moments posts as a raw file, ZIP archive or extracted directory
+wx moments download --dry-run | switch | Preview included posts, media items and planned paths without downloading media or writing files
+wx moments download --format | takes <FORMAT>, default zip, values zip|dir | Output format for multi-item downloads: zip archive (default) or extracted directory
+wx moments download --output | takes <PATH>, short -o | Save the downloaded file, archive or directory to this new path; existing paths are not overwritten
+wx moments download --thumb | switch | Save thumbnails (or video covers) instead of full photos and videos
+wx moments download <ID> | position 1, required, repeatable | One or more post IDs from wx moments list
 wx moments get | - | Show one Moments post with its likes and comments
 wx moments get --refresh | switch | Read the post from WeChat again even when it is stored
 wx moments get <ID> | position 1, required | Post ID from wx moments list
@@ -791,19 +837,30 @@ wx moments media --output | required, takes <OUTPUT>, short -o | File to create;
 wx moments media --thumb | switch | Save the thumbnail (a video's cover) instead of the photo or video
 wx moments media <ID> | position 1, required | Post ID from wx moments list
 wx moments media <INDEX> | position 2, required | Position of the photo or video in the post, from 0
-wx moments notices | - | List the likes, comments, replies and mentions on your posts and comments that the Moments sync stored, newest first
+wx moments notices | - | List the likes, comments, replies and mentions on your posts and comments that the Moments sync stored, newest first, or mark all stored notices read with `read`
 wx moments notices --before | takes <BEFORE> | Continue below this notice ID: the previous page's `next`
 wx moments notices --limit | takes <LIMIT> | Return at most this many notices (1-100, default 20)
 wx moments notices --unread | switch | Only unread notices
+wx moments notices read | - | Mark all stored Moments notices read and notify other devices
 wx moments post | - | Publish a post. It is sent once: when its outcome is unknown it is not sent again; check your album before posting again
+wx moments post --account | takes <ID> | The article's Official Account WeChat ID (gh_…)
+wx moments post --account-name | takes <NAME> | The article's Official Account name
+wx moments post --article | takes <URL> | Share this Official Account article (with --title, and --account and --account-name when known)
+wx moments post --brand-type | takes <TYPE> | The account's brand type as the article view reports it; 6 is a public photo account
+wx moments post --card | takes <FILE> | Share the post this JSON file describes: an HTTP API `content` object of kind link, article, channels_video, channels_live, lite_app or note. --text replaces its text, and --cover its cover (not for Channels posts and live streams, which have none)
+wx moments post --cover | takes <FILE|URL> | The cover of the --link, --article or --card post: an image file (JPEG, PNG or BMP) or an https:// address the daemon downloads
 wx moments post --detach | switch | Return as soon as the post job is queued instead of waiting for it
 wx moments post --hidden-from | takes <WXID>, repeatable | Hide the post from this WeChat ID; repeat for more people
 wx moments post --hidden-from-label | takes <ID>, repeatable | Hide the post from contacts with this label ID (from wx labels); repeat for more labels
 wx moments post --idempotency-key | takes <KEY> | Reuse this key when retrying so the daemon publishes the post only once
 wx moments post --image | takes <FILE>, repeatable | Post this photo (JPEG, PNG or BMP); repeat for up to 9 photos, in order
+wx moments post --link | takes <URL> | Share this web page as a link card (with --title and optionally --cover)
 wx moments post --mention | takes <WXID>, repeatable | Mention this WeChat ID; repeat for up to 10 people
 wx moments post --only-me | switch | Show the post only to you
-wx moments post --text | takes <TEXT> | The post text; optional with photos or a video
+wx moments post --photo-count | takes <N> | For a photo-set article, how many photos it has (with --photo-cover)
+wx moments post --photo-cover | takes <FILE|URL> | For a photo-set article, the photo set's cover: an image file or an https:// address
+wx moments post --text | takes <TEXT> | The post text; optional with photos, a video or a shared post
+wx moments post --title | takes <TITLE> | The title of the --link or --article card
 wx moments post --video | takes <FILE> | Post this video (MP4, MOV or 3GP, more than 1 and at most 30 seconds)
 wx moments post --visible-to | takes <WXID>, repeatable | Show the post only to this WeChat ID; repeat for more people
 wx moments post --visible-to-label | takes <ID>, repeatable | Show the post only to contacts with this label ID (from wx labels); repeat for more labels

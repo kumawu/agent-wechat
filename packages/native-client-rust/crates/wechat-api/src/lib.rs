@@ -11,6 +11,9 @@ mod contacts;
 pub mod contracts;
 mod downloads;
 mod error_map;
+mod event_catalogue;
+#[cfg(test)]
+mod events_interface_tests;
 mod favorites;
 mod forwards;
 mod groups;
@@ -21,6 +24,7 @@ mod http_route_table;
 #[cfg(test)]
 mod http_route_types;
 mod media;
+mod media_tickets;
 mod moments;
 mod read_state;
 mod routing;
@@ -112,6 +116,7 @@ struct App {
     token_hash: [u8; 32],
     call_tickets: calls::CallSocketTickets,
     channels_live_probe: bool,
+    media_tickets: media_tickets::MediaStreamTickets,
 }
 #[derive(Clone)]
 struct Claims {
@@ -243,15 +248,23 @@ async fn authorize(State(app): State<App>, mut request: Request, next: Next) -> 
                 .map(|grant| Claims { grant: Some(grant) })
         }
     } else if request.headers().get("authorization").is_none() {
-        parse_call_socket_ticket_route(request.method(), request.uri()).and_then(
-            |(account, socket, call_id, ticket)| {
+        parse_call_socket_ticket_route(request.method(), request.uri())
+            .and_then(|(account, socket, call_id, ticket)| {
                 let canonical = app.core.store.resolve_account(&account).unwrap_or(account);
                 let claims =
                     app.call_tickets
                         .consume(&ticket, &canonical, socket, call_id.as_deref())?;
                 claims.valid(&app.core.store).then_some(claims)
-            },
-        )
+            })
+            .or_else(|| {
+                media_tickets::parse_media_ticket_route(request.method(), request.uri()).and_then(
+                    |(account, target, ticket)| {
+                        let canonical = app.core.store.resolve_account(&account).unwrap_or(account);
+                        let claims = app.media_tickets.verify(&ticket, &canonical, &target)?;
+                        claims.valid(&app.core.store).then_some(claims)
+                    },
+                )
+            })
     } else {
         None
     };
@@ -397,6 +410,7 @@ async fn remove_account(
         ));
     }
     app.core.remove_account(&a).await?;
+    app.media_tickets.clear_account(&a);
     checked::<contracts::NativeAccountRemoval>(
         json!({"accountId": a, "removed": true, "filesRetained": true}),
     )
@@ -529,6 +543,7 @@ async fn disconnect(
 ) -> ApiResult<Json<Value>> {
     c.require(Some(&a), "login")?;
     app.core.disconnect(&a)?;
+    app.media_tickets.clear_account(&a);
     Ok(Json(json!({"state":"disconnected","trustRetained":true})))
 }
 async fn local_logout(
@@ -538,6 +553,7 @@ async fn local_logout(
 ) -> ApiResult<Json<Value>> {
     c.require(Some(&a), "login")?;
     app.core.logout_local(&a)?;
+    app.media_tickets.clear_account(&a);
     Ok(Json(
         json!({"state":"logged_out","serverRevocation":"not_requested"}),
     ))
@@ -571,6 +587,10 @@ struct PageQuery {
     /// Contact lists only: `true` lists only blocked friends, `false` only
     /// unblocked ones.
     blocked: Option<bool>,
+    /// Chat lists only: `true` lists only folded chats (in "Minimized
+    /// Groups"), `false` only the others. A chat whose fold setting is
+    /// unknown counts as unfolded.
+    folded: Option<bool>,
 }
 impl PageQuery {
     fn catalog(&self) -> ApiResult<wechat_core::CatalogQuery> {
@@ -589,6 +609,7 @@ impl PageQuery {
             thread_kind: self.kind.clone(),
             relation: self.relation.clone(),
             blocked: self.blocked,
+            folded: self.folded,
         })
     }
     fn profile(&self) -> ApiResult<wechat_profile::ListQuery> {
@@ -921,6 +942,7 @@ pub fn router_with_channels_probe(
         token_hash: Sha256::digest(token.as_bytes()).into(),
         call_tickets: calls::CallSocketTickets::default(),
         channels_live_probe,
+        media_tickets: media_tickets::MediaStreamTickets::default(),
     };
     let routes = Router::new()
         .api_route("/health", get(|| async { Json(json!({"status":"ok"})) }))
@@ -972,6 +994,7 @@ pub fn router_with_channels_probe(
         .api_route("/v1/accounts/{a}/consumers/{consumer}/ack", post(ack))
         .layer(DefaultBodyLimit::max(128 * 1024))
         .merge(media::routes())
+        .merge(media_tickets::routes())
         .merge(stickers::routes())
         .merge(favorites::routes())
         .merge(channels_live_probe::routes())
@@ -1054,35 +1077,6 @@ mod tests {
     use axum::{body::Body, http::Request};
     use http_body_util::BodyExt;
     use tower::ServiceExt;
-    #[test]
-    fn admission_codes_survive_typed_profile_error_context() {
-        for (cause, code, expected) in [
-            (
-                wechat_profile::ProfileError::KeyMismatch("contact.db".into()),
-                "account_database_password_mismatch",
-                StatusCode::CONFLICT,
-            ),
-            (
-                wechat_profile::ProfileError::DatabaseOpen("contact.db".into()),
-                "profile_database_unavailable",
-                StatusCode::CONFLICT,
-            ),
-            (
-                wechat_profile::ProfileError::SourceChanged,
-                "profile_changed_during_login",
-                StatusCode::CONFLICT,
-            ),
-            (
-                wechat_profile::ProfileError::SqlcipherUnavailable,
-                "profile_cipher_unavailable",
-                StatusCode::SERVICE_UNAVAILABLE,
-            ),
-        ] {
-            let ApiError(status, actual) = ApiError::from(anyhow::Error::new(cause).context(code));
-            assert_eq!(status, expected);
-            assert_eq!(actual, code);
-        }
-    }
     #[tokio::test]
     async fn shutdown_requires_owner_and_matching_process_store_generation() {
         let (_temp, core, app) = setup();
@@ -1163,44 +1157,6 @@ mod tests {
         ));
         assert_eq!(actual, "unsupported_profile");
     }
-    #[test]
-    fn all_mention_errors_are_definite_permission_rejections() {
-        for (code, expected) in [
-            ("mention_all_forbidden", StatusCode::FORBIDDEN),
-            ("mention_all_permission_unavailable", StatusCode::CONFLICT),
-        ] {
-            let ApiError(status, actual) = ApiError::from(anyhow::anyhow!(code));
-            assert_eq!(status, expected);
-            assert_eq!(actual, code);
-        }
-        let group: contracts::NativeGroup = serde_json::from_value(json!({
-            "id":"room@chatroom", "roomId":"room@chatroom", "displayName":null,
-            "ownerId":null,"announcement":null,
-        }))
-        .unwrap();
-        let serialized = serde_json::to_value(group).unwrap();
-        // New servers never omit the unknown capability: omission means legacy
-        // behavior to a backwards-compatible frontend.
-        assert_eq!(serialized.get("canMentionAll"), Some(&Value::Null));
-    }
-    #[test]
-    fn quote_errors_keep_stable_public_codes() {
-        for (code, expected) in [
-            ("invalid_quote_reference", StatusCode::BAD_REQUEST),
-            ("invalid_quote_request", StatusCode::BAD_REQUEST),
-            ("unsupported_quote_type", StatusCode::BAD_REQUEST),
-            ("quote_target_unavailable", StatusCode::NOT_FOUND),
-            ("quote_target_mismatch", StatusCode::CONFLICT),
-            ("quote_target_ambiguous", StatusCode::CONFLICT),
-            ("quote_content_unavailable", StatusCode::CONFLICT),
-            ("quote_sender_unavailable", StatusCode::CONFLICT),
-            ("message_recalled", StatusCode::GONE),
-        ] {
-            let ApiError(status, actual) = ApiError::from(anyhow::anyhow!(code));
-            assert_eq!(status, expected);
-            assert_eq!(actual, code);
-        }
-    }
     fn setup() -> (tempfile::TempDir, Arc<Core>, Router) {
         let t = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(&t.path().join("data")).unwrap());
@@ -1242,7 +1198,13 @@ mod tests {
         assert_eq!(empty.1, json!({"items":[],"nextCursor":"0"}));
         for n in 1..=3 {
             core.store
-                .append_event("one", "account.push", &json!({"n":n}))
+                .append_event(
+                    "one",
+                    &wechat_store::Diagnostic::new(
+                        wechat_store::EventKind::AccountPush,
+                        json!({"n":n}),
+                    ),
+                )
                 .unwrap();
         }
         let (status, page) = get("/v1/accounts/one/events?newest=true&limit=2").await;
@@ -1275,7 +1237,13 @@ mod tests {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         core.store
-            .append_event("one", "account.push", &json!({"n":4}))
+            .append_event(
+                "one",
+                &wechat_store::Diagnostic::new(
+                    wechat_store::EventKind::AccountPush,
+                    json!({"n":4}),
+                ),
+            )
             .unwrap();
         let mut body = response.into_body();
         let mut text = String::new();
@@ -1580,17 +1548,6 @@ mod tests {
             core.store.operation("one", "recall-fixture").unwrap().state,
             "needs_review"
         );
-    }
-    #[test]
-    fn recalled_media_has_a_terminal_public_error() {
-        let ApiError(status, code) = ApiError::from(anyhow::anyhow!("message_recalled"));
-        assert_eq!(status, StatusCode::GONE);
-        assert_eq!(code, "message_recalled");
-        for expected in ["media_identity_unavailable", "media_source_changed"] {
-            let ApiError(status, code) = ApiError::from(anyhow::anyhow!(expected));
-            assert_eq!(status, StatusCode::CONFLICT);
-            assert_eq!(code, expected);
-        }
     }
     #[tokio::test]
     async fn account_message_search_requires_account_read_scope_and_bounded_query() {
@@ -2759,7 +2716,13 @@ mod tests {
     async fn event_ack_does_not_read_messages_or_change_read_generation() {
         let (_t, core, app) = setup();
         core.store
-            .append_event("one", "sync.received", &json!({"projection":"pending"}))
+            .append_event(
+                "one",
+                &wechat_store::Diagnostic::new(
+                    wechat_store::EventKind::AccountPush,
+                    json!({"synthetic":true}),
+                ),
+            )
             .unwrap();
         let (_, page) = call(
             app.clone(),

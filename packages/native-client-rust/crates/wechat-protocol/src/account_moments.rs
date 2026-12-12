@@ -135,29 +135,15 @@ impl NativeClient {
         .await
     }
 
-    /// Unlike a Moments post or delete one of its comments, once. The reply
-    /// carries no post: the caller removes the like or comment from its copy.
+    /// Unlike a Moments post, delete one of its comments or delete this
+    /// account's own post (CGI 218), once. The reply carries no post: the
+    /// caller removes the like, comment or post from its copy. A lost reply
+    /// leaves the outcome unknown.
     pub async fn moments_object_op(&self, id: u64, op: moments::ObjectOp) -> Result<()> {
         self.account_single_rpc(
             move |state| {
-                Ok((
-                    moments::OBJECT_OP_CGI,
-                    Cow::Borrowed(moments::OBJECT_OP_PATH),
-                    moments::object_op_request(state, id, op)?,
-                ))
-            },
-            |_, raw| moments::decode_object_op(&raw),
-        )
-        .await
-    }
-
-    /// Delete this account's own Moments post (CGI 218, `OpType` 1), once. A
-    /// lost reply leaves the outcome unknown; deleting again is harmless.
-    pub async fn moments_delete_post(&self, id: u64) -> Result<()> {
-        self.account_single_rpc(
-            move |state| {
                 // A request that can't be built was never sent.
-                let body = moments::delete_post_request(state, id)
+                let body = moments::object_op_request(state, id, op)
                     .map_err(|error| error.context(crate::NativeRequestNotSubmitted))?;
                 Ok((
                     moments::OBJECT_OP_CGI,
@@ -166,6 +152,26 @@ impl NativeClient {
                 ))
             },
             |_, raw| moments::decode_object_op(&raw),
+        )
+        .await
+    }
+
+    /// Tell other devices of this account that Moments notices up to
+    /// `notification.max_create_time` were read (`statusnotify`, opcode 7).
+    pub async fn notify_moment_notices_read(
+        &self,
+        notification: &crate::MomentNoticesReadNotification,
+    ) -> Result<crate::SessionReadReply> {
+        let notification = notification.clone();
+        self.account_single_rpc(
+            move |state| {
+                Ok((
+                    super::super::status_notify::CGI,
+                    Cow::Borrowed(super::super::status_notify::PATH),
+                    super::super::status_notify::moment_notices_read_request(state, &notification)?,
+                ))
+            },
+            |_, raw| super::super::status_notify::response(&raw),
         )
         .await
     }

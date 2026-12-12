@@ -759,7 +759,7 @@ mod tests {
     }
 
     fn ticket() -> ChannelsTicket {
-        ChannelsTicket::for_tests(b"ticket")
+        ChannelsTicket::for_tests(None)
     }
 
     fn page() -> ChannelsPage {
