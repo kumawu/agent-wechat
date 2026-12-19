@@ -162,6 +162,7 @@ impl Core {
                 schedule.delay = (schedule.delay * 2).clamp(5, 60);
             }
         }
+        self.evict_idle_readers(crate::read_view::IDLE_READ_CACHE_TTL);
         true
     }
 }

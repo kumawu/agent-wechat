@@ -23,13 +23,36 @@ impl ReadTimings {
     }
 }
 
+/// Maximum idle OwnedReaderCache instances retained per account after a
+/// concurrent read burst finishes. Keeping at most one warm cache avoids
+/// holding ~220 SQLite descriptors per account while preserving 4-way read
+/// concurrency during bursts.
+pub(crate) const MAX_IDLE_READ_CACHES: usize = 1;
+
+/// Idle reader caches older than this are evicted so quiet accounts release
+/// their SQLite file descriptors.
+pub(crate) const IDLE_READ_CACHE_TTL: Duration = Duration::from_secs(60);
+
 pub(crate) struct ReadPool {
     permits: Arc<tokio::sync::Semaphore>,
-    idle: Mutex<Vec<OwnedReaderCache>>,
+    idle: Mutex<Vec<(Instant, OwnedReaderCache)>>,
 }
 impl ReadPool {
     pub(crate) fn active(&self) -> bool {
         self.permits.available_permits() != 4
+    }
+
+    pub(crate) fn evict_idle(&self, now: Instant, ttl: Duration) -> usize {
+        let Ok(mut idle) = self.idle.lock() else {
+            return 0;
+        };
+        let before = idle.len();
+        idle.retain(|(returned_at, _)| now.saturating_duration_since(*returned_at) < ttl);
+        before - idle.len()
+    }
+
+    pub(crate) fn idle_len(&self) -> usize {
+        self.idle.lock().map_or(0, |idle| idle.len())
     }
 }
 impl Default for ReadPool {
@@ -47,7 +70,11 @@ struct Slot {
 impl Drop for Slot {
     fn drop(&mut self) {
         if let (Some(cache), Ok(mut idle)) = (self.cache.take(), self.pool.idle.lock()) {
-            idle.push(cache);
+            if idle.len() < MAX_IDLE_READ_CACHES {
+                idle.push((Instant::now(), cache));
+            }
+            // Excess caches from concurrent bursts are dropped immediately to
+            // close their SQLite file descriptors.
         }
     }
 }
@@ -111,6 +138,7 @@ impl Core {
                 .lock()
                 .map_err(|_| anyhow::anyhow!("read pool unavailable"))?
                 .pop()
+                .map(|(_, cache)| cache)
                 .unwrap_or_default();
             let mut slot = Slot {
                 pool,
@@ -200,7 +228,25 @@ impl Core {
                 }
             }
         }
+        self.evict_idle_readers(IDLE_READ_CACHE_TTL);
         result.context("read worker stopped")?
+    }
+
+    /// Evict idle SQLite reader caches (both per-account ReadPool slots and
+    /// serialized profile_readers) that have not been used within ttl.
+    pub(crate) fn evict_idle_readers(&self, ttl: Duration) {
+        let now = Instant::now();
+        if let Ok(mut pools) = self.read_pools.lock() {
+            for pool in pools.values() {
+                pool.evict_idle(now, ttl);
+            }
+            pools.retain(|_, pool| {
+                Arc::strong_count(pool) > 1 || pool.active() || pool.idle_len() > 0
+            });
+        }
+        if let Ok(mut readers) = self.profile_readers.lock() {
+            readers.retain(|_, (used, _)| now.saturating_duration_since(*used) < ttl);
+        }
     }
 }
 
@@ -481,5 +527,62 @@ pub(crate) mod tests {
         assert!(timing
             .server_timing()
             .contains("read_mode;desc=\"parallel\""));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn read_pool_caps_idle_caches_and_evicts_after_ttl() {
+        let (_tmp, core) = fixture();
+        let mut tasks = Vec::new();
+        let mut releases = Vec::new();
+        for _ in 0..4 {
+            let (started, ready) = tokio::sync::oneshot::channel();
+            let (release, resume) = std::sync::mpsc::channel();
+            releases.push(release);
+            let local = core.clone();
+            tasks.push(tokio::spawn(async move {
+                local
+                    .read("one", move |view| {
+                        let _ = view.catalog_page("one", "threads", None, &Default::default())?;
+                        started.send(()).unwrap();
+                        resume.recv_timeout(Duration::from_secs(10))?;
+                        Ok(())
+                    })
+                    .await
+            }));
+            tokio::time::timeout(Duration::from_secs(5), ready)
+                .await
+                .unwrap()
+                .unwrap();
+        }
+        for release in releases {
+            release.send(()).unwrap();
+        }
+        for task in tasks {
+            task.await.unwrap().unwrap();
+        }
+        // After a 4-way concurrent burst, at most MAX_IDLE_READ_CACHES remain.
+        {
+            let pools = core.read_pools.lock().unwrap();
+            let pool = pools.get("one").expect("pool retained for warm cache");
+            assert!(!pool.active());
+            assert_eq!(pool.idle_len(), MAX_IDLE_READ_CACHES);
+        }
+        // Also populate profile_readers on the serialized path.
+        let _ = core.profile_reader_owned("one").unwrap();
+        assert!(core.profile_readers.lock().unwrap().contains_key("one"));
+
+        // Evicting with a zero TTL clears both read_pools and profile_readers.
+        core.evict_idle_readers(Duration::ZERO);
+        assert!(!core.read_pools.lock().unwrap().contains_key("one"));
+        assert!(!core.profile_readers.lock().unwrap().contains_key("one"));
+
+        // Subsequent reads after eviction still work and re-establish snapshots cleanly.
+        core.read("one", |view| {
+            assert!(view.store.is_read_snapshot());
+            let _ = view.catalog_page("one", "threads", None, &Default::default())?;
+            Ok(())
+        })
+        .await
+        .unwrap();
     }
 }
