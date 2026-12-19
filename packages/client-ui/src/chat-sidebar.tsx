@@ -12,7 +12,7 @@ import { buildChatSidebarItems } from "./minimized-groups.ts";
 import { MinimizedGroupsEmpty, MinimizedGroupsHeader, MinimizedGroupsRow } from "./minimized-groups.tsx";
 import { PullToRefreshIndicator, usePullToRefresh } from "./pull-to-refresh.tsx";
 import { readableError, type Account, type SessionState } from "./session.ts";
-import { Button, Icon, Logo } from "./ui.tsx";
+import { Button, Icon } from "./ui.tsx";
 import { HubAvatar } from "./avatars.tsx";
 import { router } from "./router.ts";
 import type { Route, ViewRoute } from "./routes.ts";
@@ -34,9 +34,11 @@ export function ChatsRail({
   section,
   listRoute,
   onOpenChats,
+  onOpenMoments,
   requests,
   momentUnreadCount = 0,
   momentUnreadHasMore = false,
+  momentFeedHasUnread = false,
   accountMenu,
   setAccountMenu,
 }: {
@@ -44,20 +46,29 @@ export function ChatsRail({
   state: SessionState;
   account: Account | undefined;
   here: { server: string; account: string };
-  section: "chats" | "contacts" | "favorites" | "moments";
+  section: "chats" | "contacts" | "favorites" | "moments" | "me";
   listRoute: Route;
   onOpenChats?: () => void;
+  onOpenMoments?: () => void;
   requests: ReturnType<typeof useContactRequests>;
   momentUnreadCount?: number;
   momentUnreadHasMore?: boolean;
+  momentFeedHasUnread?: boolean;
   accountMenu: boolean;
   setAccountMenu: (open: boolean) => void;
 }) {
   return (
     <nav className="rail" aria-label={t("main.mainNavigation")}>
-      <div className="brand" title="AgentWechat">
-        <Logo />
-      </div>
+      <button
+        type="button"
+        className={`nav-btn account-btn ${section === "me" ? "active" : ""}`}
+        aria-label={t("me.railLabel")}
+        title={t("me.railLabel")}
+        onClick={() => router.push({ name: "me", ...here })}
+      >
+        <HubAvatar connection={connection} account={state.account!} username={account?.ownUsername} name={account?.alias || state.account || "?"} />
+      </button>
+      <div className="rail-rule" />
       <button
         className={`nav-btn ${section === "chats" ? "active" : ""}`}
         aria-label={t("main.chats")}
@@ -93,24 +104,34 @@ export function ChatsRail({
             ? momentUnreadHasMore
               ? t("moments.navUnreadLabelMore", { count: momentUnreadCount })
               : t("moments.navUnreadLabel", { count: momentUnreadCount })
-            : t("moments.title")
+            : momentFeedHasUnread
+              ? t("moments.navNewPostsLabel")
+              : t("moments.title")
         }
-        onClick={() => router.push({ name: "moments", ...here })}
+        onClick={() => (onOpenMoments ? onOpenMoments() : router.push({ name: "moments", ...here }))}
       >
         <Icon name="moments" />
-        {momentUnreadCount > 0 && (
+        {momentUnreadCount > 0 ? (
           <span className="contact-request-badge" aria-hidden="true">
             {formatNoticeBadgeCount(momentUnreadCount, momentUnreadHasMore)}
           </span>
-        )}
+        ) : momentFeedHasUnread ? (
+          <span className="moments-rail-dot" aria-hidden="true" />
+        ) : null}
       </button>
       <div className="rail-spacer" />
       <button className="nav-btn" aria-label={t("main.settings")} onClick={() => router.push({ name: "settings", ...here })}>
         <Icon name="settings" />
       </button>
       <div className="rail-rule" />
-      <button className="nav-btn account-btn" aria-label={t("main.switchAccount")} onClick={() => setAccountMenu(!accountMenu)}>
-        <HubAvatar connection={connection} account={state.account!} username={account?.ownUsername} name={account?.alias || state.account || "?"} />
+      <button
+        type="button"
+        className={`nav-btn switch-account-btn ${accountMenu ? "active" : ""}`}
+        aria-label={t("main.switchAccount")}
+        title={t("main.switchAccount")}
+        onClick={() => setAccountMenu(!accountMenu)}
+      >
+        <Icon name="switch-account" />
       </button>
     </nav>
   );

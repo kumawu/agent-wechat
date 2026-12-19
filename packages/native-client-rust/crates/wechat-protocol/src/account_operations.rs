@@ -365,6 +365,25 @@ impl NativeClient {
         .await
     }
 
+    /// Sync per-contact typing tickets (CGI 17849, `bypinfosynctypingcontactticket`).
+    pub async fn sync_typing_tickets(
+        &self,
+        synckey: u64,
+        scene: u32,
+    ) -> Result<crate::typing::TypingTicketSyncReply> {
+        self.account_single_rpc(
+            move |state| {
+                Ok((
+                    crate::typing::TICKET_SYNC_CGI,
+                    Cow::Borrowed(crate::typing::TICKET_SYNC_PATH),
+                    crate::typing::encode_ticket_sync_request(state, synckey, scene)?,
+                ))
+            },
+            |_, raw| crate::typing::decode_ticket_sync_response(&raw),
+        )
+        .await
+    }
+
     pub async fn notify_read_session(
         &self,
         notification: &crate::SessionReadNotification,
@@ -541,6 +560,37 @@ impl NativeClient {
         client_id: &str,
         upload: &crate::media::UploadedImage,
     ) -> Result<crate::media_send::MediaSendResult> {
+        self.send_image_with_group(destination, client_id, upload, None)
+            .await
+    }
+
+    /// Submit the uploaded image copies as one item of `group`, the set of photos and videos
+    /// WeChat shows together; `None` sends an ordinary photo. Send the items of a set one after
+    /// another, each with its own client ID and the same `group`.
+    pub async fn send_image_with_group(
+        &self,
+        destination: &str,
+        client_id: &str,
+        upload: &crate::media::UploadedImage,
+        group: Option<crate::media_send::MediaGroup>,
+    ) -> Result<crate::media_send::MediaSendResult> {
+        let mut options = crate::media_send::MediaSendOptions::new();
+        if let Some(group) = group {
+            options = options.with_group(group);
+        }
+        self.send_image_with_options(destination, client_id, upload, options)
+            .await
+    }
+
+    /// Submit the uploaded image copies with optional `<extcommoninfo>` metadata (a media set, a
+    /// compact reply reference, or both on the first item of a replying set).
+    pub async fn send_image_with_options(
+        &self,
+        destination: &str,
+        client_id: &str,
+        upload: &crate::media::UploadedImage,
+        options: crate::media_send::MediaSendOptions,
+    ) -> Result<crate::media_send::MediaSendResult> {
         let (destination_req, destination_dec, client_id_req, client_id_dec) = (
             destination.to_owned(),
             destination.to_owned(),
@@ -553,11 +603,12 @@ impl NativeClient {
                 Ok((
                     110,
                     Cow::Borrowed("/cgi-bin/micromsg-bin/uploadmsgimg"),
-                    crate::media_send::image_send_request(
+                    crate::media_send::image_request(
                         state,
                         &destination_req,
                         &client_id_req,
                         &upload,
+                        &options,
                     )?,
                 ))
             },
@@ -580,6 +631,38 @@ impl NativeClient {
         upload: &crate::media::UploadedVideo,
         play_seconds: u32,
     ) -> Result<crate::media_send::MediaSendResult> {
+        self.send_video_with_group(destination, client_id, upload, play_seconds, None)
+            .await
+    }
+
+    /// Submit an uploaded video as one item of `group`, the set of photos and videos WeChat
+    /// shows together; `None` sends an ordinary video.
+    pub async fn send_video_with_group(
+        &self,
+        destination: &str,
+        client_id: &str,
+        upload: &crate::media::UploadedVideo,
+        play_seconds: u32,
+        group: Option<crate::media_send::MediaGroup>,
+    ) -> Result<crate::media_send::MediaSendResult> {
+        let mut options = crate::media_send::MediaSendOptions::new();
+        if let Some(group) = group {
+            options = options.with_group(group);
+        }
+        self.send_video_with_options(destination, client_id, upload, play_seconds, options)
+            .await
+    }
+
+    /// Submit an uploaded video with optional `<extcommoninfo>` metadata (a media set, a compact
+    /// reply reference, or both on the first item of a replying set).
+    pub async fn send_video_with_options(
+        &self,
+        destination: &str,
+        client_id: &str,
+        upload: &crate::media::UploadedVideo,
+        play_seconds: u32,
+        options: crate::media_send::MediaSendOptions,
+    ) -> Result<crate::media_send::MediaSendResult> {
         let (destination, client_id_req, client_id_dec) = (
             destination.to_owned(),
             client_id.to_owned(),
@@ -591,66 +674,18 @@ impl NativeClient {
                 Ok((
                     149,
                     Cow::Borrowed("/cgi-bin/micromsg-bin/uploadvideo"),
-                    crate::media_send::video_send_request(
+                    crate::media_send::video_request(
                         state,
                         &destination,
                         &client_id_req,
                         &upload,
                         play_seconds,
+                        &options,
                     )?,
                 ))
             },
             move |_, raw| crate::media_send::decode_video_send(&raw, &client_id_dec),
         )
-        .await
-    }
-
-    pub async fn send_voice(
-        &self,
-        destination: &str,
-        client_id: &str,
-        created_at: u32,
-        duration_ms: u32,
-        encoded: &[u8],
-    ) -> Result<crate::media_send::MediaSendResult> {
-        let transport = self.transport.clone();
-        let options = self.options.clone();
-        let (destination, client_id) = (destination.to_owned(), client_id.to_owned());
-        let encoded = encoded.to_vec();
-        let runner = transport.clone();
-        self.run_account_exchange(&runner, move |mut parts| async move {
-            let result = async {
-                let mut upload = crate::media_send::VoiceUpload::new(
-                    &destination,
-                    &client_id,
-                    created_at,
-                    duration_ms,
-                    &encoded,
-                )?;
-                loop {
-                    let request = Zeroizing::new(upload.request(&parts.state)?);
-                    let reply = Self::async_authenticated_rpc_step(
-                        &options,
-                        &transport,
-                        &parts.owner.short_link,
-                        &parts.exchange,
-                        &parts.cancellation,
-                        &mut parts.state,
-                        &mut parts.prior_admission,
-                        127,
-                        "/cgi-bin/micromsg-bin/uploadvoice",
-                        &request,
-                        || Ok(()),
-                    )
-                    .await?;
-                    if let Some(done) = upload.accept_reply(&reply)? {
-                        return Ok(done);
-                    }
-                }
-            }
-            .await;
-            (parts, result)
-        })
         .await
     }
 
@@ -670,61 +705,51 @@ impl NativeClient {
                 &inner.public()?,
                 &computer_name,
             )?);
-            let mut long = state.long_host.clone();
-            let mut short = state.short_host.clone();
-            let mut cookie = state.cookie.clone();
-            for redirected in 0..=1 {
-                let (reply, next_cookie, _) = Self::prelogin_rpc_async_options(
-                    &options,
-                    &transport,
-                    &long,
-                    &short,
-                    763,
-                    "/cgi-bin/micromsg-bin/secautoauth",
-                    &request,
-                    &cookie,
-                    &state.auto_auth_key,
-                    None,
-                    || {
-                        let check = (|| {
-                            ensure!(
-                                !cancellation.load(Ordering::Acquire),
-                                "Account authentication cancelled before submission"
-                            );
-                            exchange.check()
-                        })();
-                        if redirected == 0 {
-                            check.map_err(|error| error.context(NativeRequestNotSubmitted))
-                        } else {
-                            check
-                        }
-                    },
-                )
-                .await?;
-                let fields = crate::protobuf::decode(&reply)?;
-                let code = crate::protobuf::base_code(&fields)?;
-                if code == -301 && redirected == 0 {
-                    (long, short) = super::super::redirect(&fields)?;
-                    cookie = next_cookie;
-                    continue;
-                }
-                crate::errors::ServiceRejected::check(
-                    crate::errors::Service::AutomaticAuthentication,
-                    code,
-                )?;
-                let mut next = super::super::reduce_auth(
-                    &reply,
-                    Some(&state),
-                    &inner,
-                    &state.device,
-                    &next_cookie,
-                )?;
-                next.long_host = long;
-                next.short_host = short;
-                next.validate()?;
-                return exchange.accept_credentials(next);
-            }
-            anyhow::bail!("AutoAuth redirect limit reached");
+            let outcome = super::super::prelogin::exchange(
+                &options,
+                &transport,
+                super::super::prelogin::PreloginInput {
+                    long_host: &state.long_host,
+                    short_host: &state.short_host,
+                    cgi: 763,
+                    path: "/cgi-bin/micromsg-bin/secautoauth",
+                    plain: &request,
+                    cookie: &state.cookie,
+                    auth_key: &state.auto_auth_key,
+                    cert: super::super::prelogin::PreloginCert::region(false),
+                },
+                super::super::prelogin::PreloginPolicy::REDIRECT_AND_CERT_SWITCH,
+                |first_attempt| {
+                    let check = (|| {
+                        ensure!(
+                            !cancellation.load(Ordering::Acquire),
+                            "Account authentication cancelled before submission"
+                        );
+                        exchange.check()
+                    })();
+                    if first_attempt {
+                        check.map_err(|error| error.context(NativeRequestNotSubmitted))
+                    } else {
+                        check
+                    }
+                },
+            )
+            .await?;
+            crate::errors::ServiceRejected::check(
+                crate::errors::Service::AutomaticAuthentication,
+                outcome.code,
+            )?;
+            let mut next = super::super::reduce_auth(
+                &outcome.reply,
+                Some(&state),
+                &inner,
+                &state.device,
+                &outcome.cookie,
+            )?;
+            next.long_host = outcome.long_host;
+            next.short_host = outcome.short_host;
+            next.validate()?;
+            exchange.accept_credentials(next)
         })
         .await
     }
@@ -1559,6 +1584,16 @@ impl NativeClient {
         &self,
         chunk: &crate::sticker_send::StickerSendChunk<'_>,
     ) -> Result<Vec<u8>> {
+        self.send_sticker_chunk_with_quote_raw(chunk, None).await
+    }
+    /// Submit one journaled probe or byte continuation for a single sticker
+    /// send on the short link, optionally carrying a compact reply reference.
+    /// Retain the raw reply before validating it.
+    pub async fn send_sticker_chunk_with_quote_raw(
+        &self,
+        chunk: &crate::sticker_send::StickerSendChunk<'_>,
+        quote: Option<crate::media_send::MediaQuote>,
+    ) -> Result<Vec<u8>> {
         let (id, recipient, client_id) = (
             chunk.id.to_owned(),
             chunk.recipient.to_owned(),
@@ -1579,7 +1614,12 @@ impl NativeClient {
                 Ok((
                     175,
                     Cow::Borrowed("/cgi-bin/micromsg-bin/sendemoji"),
-                    crate::sticker_send::sticker_send_request(state, &chunk)?,
+                    crate::sticker_send::sized_request(
+                        state,
+                        &chunk,
+                        crate::sticker_send::StickerChunkSize::Standard,
+                        quote,
+                    )?,
                 ))
             },
             |_, raw| Ok(raw),

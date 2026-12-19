@@ -24,6 +24,8 @@ mod groups;
 mod media;
 #[path = "moments_engine.rs"]
 mod moments;
+#[path = "own_profile_engine.rs"]
+mod own_profile;
 #[path = "pat_engine.rs"]
 mod pats;
 #[path = "red_packet_engine.rs"]
@@ -91,8 +93,10 @@ impl Engine {
         CREATE TABLE IF NOT EXISTS contact_labels(account TEXT NOT NULL, id INTEGER NOT NULL, name TEXT NOT NULL, PRIMARY KEY(account,id));
         CREATE TABLE IF NOT EXISTS contact_label_sets(account TEXT NOT NULL, username TEXT NOT NULL, ids TEXT NOT NULL, PRIMARY KEY(account,username));
         CREATE TABLE IF NOT EXISTS metadata_faults(account TEXT NOT NULL, kind TEXT NOT NULL, remaining INTEGER NOT NULL, PRIMARY KEY(account,kind));
+        CREATE TABLE IF NOT EXISTS typing_events(sequence INTEGER PRIMARY KEY AUTOINCREMENT, account TEXT NOT NULL, receiver TEXT NOT NULL, status TEXT NOT NULL);
         INSERT OR IGNORE INTO groups(account,room,name,members) SELECT account,room,name,members FROM group_creations;")?;
         moments::create(&db)?;
+        own_profile::create(&db)?;
         contacts::openim::create(&db)?;
         favorites::create(&db)?;
         red_packets::init(&db)?;
@@ -212,6 +216,63 @@ impl Engine {
                 validate_destination(&db, &session.account, &room)?;
                 Ok(serde_json::to_value(groups::qr_code(&room)?)?)
             }
+            Request::OwnProfile { session } => {
+                check_session(&db, &session)?;
+                Ok(serde_json::to_value(own_profile::get_profile_raw(
+                    &db,
+                    &session.account,
+                )?)?)
+            }
+            Request::OwnProfileOplog { session, ops } => {
+                check_session(&db, &session)?;
+                Ok(serde_json::to_value(own_profile::apply_oplogs_raw(
+                    &db,
+                    &session.account,
+                    &ops,
+                )?)?)
+            }
+            Request::UploadOwnAvatar {
+                session,
+                jpeg_bytes,
+            } => {
+                check_session(&db, &session)?;
+                Ok(serde_json::to_value(own_profile::upload_avatar(
+                    &db,
+                    &session.account,
+                    &jpeg_bytes,
+                )?)?)
+            }
+            Request::OwnQrCode {
+                session,
+                style,
+                reset,
+            } => {
+                check_session(&db, &session)?;
+                Ok(serde_json::to_value(own_profile::qr_code_raw(
+                    &db,
+                    &session.account,
+                    style,
+                    reset,
+                )?)?)
+            }
+            Request::DownloadOwnCover { session } => {
+                check_session(&db, &session)?;
+                Ok(serde_json::to_value(own_profile::download_cover(
+                    &db,
+                    &session.account,
+                )?)?)
+            }
+            Request::UploadOwnCover {
+                session,
+                cover_bytes,
+            } => {
+                check_session(&db, &session)?;
+                Ok(serde_json::to_value(own_profile::upload_cover(
+                    &db,
+                    &session.account,
+                    &cover_bytes,
+                )?)?)
+            }
             Request::Room { session, room } => {
                 check_session(&db, &session)?;
                 validate_destination(&db, &session.account, &room)?;
@@ -291,6 +352,11 @@ impl Engine {
             Request::Avatar { session, username } => {
                 check_session(&db, &session)?;
                 validate_destination(&db, &session.account, &username)?;
+                if let Some(custom) =
+                    own_profile::avatar_bytes_if_own(&db, &session.account, &username)?
+                {
+                    return Ok(serde_json::to_value(custom)?);
+                }
                 let color = Sha256::digest(username.as_bytes());
                 let image = image::RgbImage::from_fn(64, 64, |x, y| {
                     if (x / 12 + y / 12) % 2 == 0 {
@@ -308,6 +374,16 @@ impl Engine {
             Request::Favorites { session, request } => {
                 favorites::request(&mut db, &session, request)
             }
+            Request::SyncTypingTickets {
+                session,
+                synckey,
+                scene: _,
+            } => sync_typing_tickets_rpc(&db, &session, synckey),
+            Request::SendTyping {
+                session,
+                receiver,
+                status,
+            } => send_typing_rpc(&db, &session, &receiver, status),
             Request::StartLogin {
                 account,
                 device,
@@ -797,6 +873,11 @@ impl Engine {
                 up_to,
                 notify,
             } => return moments::remote_notices_read(&mut db, &account, up_to, notify),
+            Control::MomentFeedRead {
+                account,
+                up_to,
+                notify,
+            } => return moments::remote_feed_read(&mut db, &account, up_to, notify),
             Control::SeedFavorites {
                 account,
                 notify,
@@ -898,7 +979,57 @@ impl Engine {
                 peer,
                 kind,
                 sender,
-            } => media::receive(&mut db, &account, &peer, &kind, sender.as_deref())?,
+                reply_to,
+                self_sent,
+            } => media::receive(
+                &mut db,
+                media::ReceiveMediaParams {
+                    account: &account,
+                    peer: &peer,
+                    kind: &kind,
+                    sender: sender.as_deref(),
+                    reply_to: reply_to.as_deref(),
+                    self_sent,
+                },
+            )?,
+            Control::ReceiveMediaGroup {
+                account,
+                peer,
+                items,
+                sender,
+                group_id,
+                count,
+                self_sent,
+                reply_to,
+            } => {
+                return media::receive_group(
+                    &mut db,
+                    media::ReceiveGroupParams {
+                        account: &account,
+                        peer: &peer,
+                        items: &items,
+                        sender: sender.as_deref(),
+                        group_id: group_id.as_deref(),
+                        count,
+                        self_sent,
+                        reply_to: reply_to.as_deref(),
+                    },
+                );
+            }
+            Control::RecallMessage {
+                account,
+                peer,
+                server_id,
+                replacement_text,
+                sender,
+            } => media::recall_message(
+                &mut db,
+                &account,
+                &peer,
+                &server_id,
+                replacement_text.as_deref(),
+                sender.as_deref(),
+            )?,
             Control::Login { account, status } => {
                 ensure!(
                     matches!(
@@ -1152,6 +1283,57 @@ fn validate_peer(peer: &str) -> Result<()> {
         "unknown_synthetic_peer"
     );
     Ok(())
+}
+
+fn sync_typing_tickets_rpc(db: &Connection, session: &Session, synckey: u64) -> Result<Value> {
+    check_session(db, session)?;
+    let items = if synckey == 0 {
+        ["sim_mei", "sim_daniel"]
+            .into_iter()
+            .map(|peer| {
+                let mut ticket = vec![0x5a; 129];
+                let name = peer.as_bytes();
+                ticket[..name.len()].copy_from_slice(name);
+                wechat_protocol::typing::TypingTicketItem {
+                    username: peer.to_owned(),
+                    ticket,
+                    sub_type: 0,
+                }
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    Ok(serde_json::to_value(
+        wechat_protocol::typing::TypingTicketSyncReply {
+            continue_flag: 0,
+            synckey: synckey.max(1),
+            reset: false,
+            items,
+        },
+    )?)
+}
+
+fn send_typing_rpc(
+    db: &Connection,
+    session: &Session,
+    receiver: &str,
+    status: wechat_protocol::typing::TypingStatus,
+) -> Result<Value> {
+    check_session(db, session)?;
+    ensure!(
+        matches!(receiver, "sim_mei" | "sim_daniel"),
+        "unknown_synthetic_peer"
+    );
+    let status_text = serde_json::to_value(status)?
+        .as_str()
+        .unwrap_or("typing")
+        .to_owned();
+    db.execute(
+        "INSERT INTO typing_events(account, receiver, status) VALUES(?1, ?2, ?3)",
+        params![session.account, receiver, status_text],
+    )?;
+    Ok(json!({ "accepted": true }))
 }
 /// A message a group receives names its sender in a `username:\n` prefix, as WeChat
 /// delivers it; an unprefixed group message cannot be attributed and stalls the

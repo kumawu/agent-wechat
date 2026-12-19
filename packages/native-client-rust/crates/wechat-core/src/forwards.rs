@@ -425,7 +425,7 @@ fn is_game_sticker(xml: &str) -> bool {
         )
 }
 
-fn extract_media_job_message_id(job: &crate::MediaJob) -> Option<String> {
+pub(crate) fn extract_media_job_message_id(job: &crate::MediaJob) -> Option<String> {
     job.result["messageIds"]
         .as_array()
         .and_then(|arr| arr.first())
@@ -435,7 +435,7 @@ fn extract_media_job_message_id(job: &crate::MediaJob) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn extract_media_job_server_id(job: &crate::MediaJob) -> Option<String> {
+pub(crate) fn extract_media_job_server_id(job: &crate::MediaJob) -> Option<String> {
     job.server_message_id
         .as_deref()
         .or_else(|| job.result["serverMessageId"].as_str())
@@ -1753,6 +1753,7 @@ impl Core {
                                     duration_ms: None,
                                     video_quality: None,
                                     image_quality: None,
+                                    quote: None,
                                 },
                             ) {
                                 Ok(job) => Ok(job),
@@ -1832,31 +1833,27 @@ impl Core {
                     }
                 }
                 ForwardStepPayload::Sticker { .. } => {
-                    let (_, preparation_id) = prepared_source.unwrap_or_default();
-                    let preparation_id = preparation_id.unwrap_or_default();
+                    let preparation_id = prepared_source.and_then(|(_, id)| id).unwrap_or_default();
                     let send_key = format!("__fwd:{id}:{idx}");
                     let request = StickerSendRequest {
                         kind: crate::StickerSendKind::Sticker,
                         thread_id: plan.request.destination.clone(),
                         source: StickerSendSource::Prepared { preparation_id },
+                        quote: None,
                     };
                     match self.stickers(account)?.send(&send_key, request).await {
                         Ok(job) => {
                             let done = self.wait_media_job(account, &job.id, &cancel).await?;
                             match done.state.as_str() {
-                                "accepted" | "available" => {
-                                    let local_message_id = extract_media_job_message_id(&done);
-                                    let projection_terminal = media_job_projection_settled(&done);
-                                    ForwardStepReceipt {
-                                        state: "accepted".into(),
-                                        server_id: extract_media_job_server_id(&done),
-                                        local_message_id,
-                                        error_code: None,
-                                        projected_externally: true,
-                                        media_job_id: Some(job.id),
-                                        projection_terminal,
-                                    }
-                                }
+                                "accepted" | "available" => ForwardStepReceipt {
+                                    state: "accepted".into(),
+                                    server_id: extract_media_job_server_id(&done),
+                                    local_message_id: extract_media_job_message_id(&done),
+                                    error_code: None,
+                                    projected_externally: true,
+                                    media_job_id: Some(job.id),
+                                    projection_terminal: media_job_projection_settled(&done),
+                                },
                                 "failed" => ForwardStepReceipt {
                                     state: "failed".into(),
                                     server_id: None,

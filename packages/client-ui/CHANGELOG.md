@@ -1,5 +1,90 @@
 # @agent-wechat/client-ui
 
+## 0.19.1
+
+### Patch Changes
+
+- [#1333](https://github.com/thisnick/agent-wechat/pull/1333) [`03f0321`](https://github.com/thisnick/agent-wechat/commit/03f03211ab340bceedeeff549e50e203c48a99ec) Thanks [@thisnick](https://github.com/thisnick)! - Clear the Moments feed update dot whenever a fresh page-1 Moments feed load succeeds (including opening Moments from the sidebar even when the notified post is absent from page 1, SSE gap recovery, and post-publish refreshes), refresh and clear when clicking the sidebar Moment button or Feed tab while already on the Moments feed, and queue concurrent `markMomentsRead` calls instead of dropping newer cutoffs.
+
+## 0.19.0
+
+### Minor Changes
+
+- [#1328](https://github.com/thisnick/agent-wechat/pull/1328) [`0ce3ba8`](https://github.com/thisnick/agent-wechat/commit/0ce3ba8cd9aa2bd81a704c93ef449172ec0b45bf) Thanks [@thisnick](https://github.com/thisnick)! - Add scoped access key (API token) management in **Settings → Access keys** across the desktop and web UI, backed by registry schema v5 token metadata (`tokenPrefix`, `createdAt`, `lastUsedAt`, `revokedAt`), `wxk_`-prefixed token generation, typed `/v1/tokens` HTTP/SDK contracts, `GET /v1/status` caller `auth` capability metadata, human-readable `wx tokens list` table output, and protected `0600` token file export on desktop.
+
+### Patch Changes
+
+- Updated dependencies [[`d8babe8`](https://github.com/thisnick/agent-wechat/commit/d8babe8ee2fa3054132162e312607df35b5e1a3c), [`0ce3ba8`](https://github.com/thisnick/agent-wechat/commit/0ce3ba8cd9aa2bd81a704c93ef449172ec0b45bf)]:
+  - @agent-wechat/shared@3.11.0
+
+## 0.18.0
+
+### Minor Changes
+
+- [#1305](https://github.com/thisnick/agent-wechat/pull/1305) [`a9ce706`](https://github.com/thisnick/agent-wechat/commit/a9ce70609779b747ed1b37d9c0690aa13f8e0c36) Thanks [@thisnick](https://github.com/thisnick)! - Add an adjustable six-level **Chat font size** slider (`Small` 12px through `Largest` 20px, preserving the `Default` 13px size) under **Settings → General → Display**. Changes apply immediately across direct and group conversations (messages, quotes, in-chat cards, notices, and composer) and persist per device across reloads and desktop restarts; when a conversation is open behind Settings, sliding yields the dialog chrome for a live peek-through preview (falling back to a compact sample bubble otherwise).
+
+### Patch Changes
+
+- Updated dependencies [[`2a5f2ce`](https://github.com/thisnick/agent-wechat/commit/2a5f2ce925de6fb05c31ded9e250dd086e73926f)]:
+  - @agent-wechat/shared@3.10.1
+
+## 0.17.0
+
+### Minor Changes
+
+- [#1298](https://github.com/thisnick/agent-wechat/pull/1298) [`bdd36f0`](https://github.com/thisnick/agent-wechat/commit/bdd36f09f47f8de24b8be8c6431752fe58b48796) Thanks [@thisnick](https://github.com/thisnick)! - Distinguish factual `article_unavailable` reasons and extract structured visible media from Official Account articles (#1282).
+
+  - HTTP 502 `article_unavailable` responses now include an optional factual `reason` (`authorization_invalid`, `destination_not_allowed`, `timeout`, `response_too_large`, `fetch_failed`, `redirect_not_allowed`, `too_many_redirects`, `http_status`, `body_missing`, or `body_empty`) and, for `http_status`, an integer `upstreamStatus` (`100..=599`). Raw transport errors, authorized URLs, request headers, and page HTML are discarded and never returned. `wx` (human and `--json` output) and `NativeApiError` in `@agent-wechat/shared` surface `reason` and `upstreamStatus`.
+  - `MessageArticle` adds an optional `media` list of visible images, videos, audio items, embedded players, and ID-only references declared inside `#js_content` in document order (distinguishing `direct`, `player`, and `reference` without synthesizing playback URLs). Media-only articles now succeed with empty `markdown` and populated `media`, and `wx` and the client UI article reader render them cleanly. Thanks to @yingjvwairen for the proposal.
+
+- [#1293](https://github.com/thisnick/agent-wechat/pull/1293) [`4b07f7c`](https://github.com/thisnick/agent-wechat/commit/4b07f7c9fee34e585454290149894d75a319a097) Thanks [@thisnick](https://github.com/thisnick)! - Show compact quote previews above photo, video, sticker, voice, and media-set replies in the client UI (resolving loaded originals locally, keeping sender attribution when unloaded, and displaying recalled wording when recalled, with click-to-jump). Allow replying from the composer with photos, videos, voice notes, media sets, or saved stickers without typing text (keeping text required for plain files and older hubs), showing the quote on pending media previews and clearing the reply after sending. Advertise `quotedMediaSend` and `quotedMediaSendScopes` in daemon account capabilities.
+
+### Patch Changes
+
+- [#1294](https://github.com/thisnick/agent-wechat/pull/1294) [`7a1c043`](https://github.com/thisnick/agent-wechat/commit/7a1c0436aaa45880c6f144ba689852c09eda93cb) Thanks [@thisnick](https://github.com/thisnick)! - Align Settings dropdowns and hub action buttons, unify 32px control geometry across all Settings tabs, trim redundant section scope and explainer text, clarify technical copy with documentation links (including fixing `wx config servers add`), and update the onboarding preview illustration heading from "Chats" to "Messages" to match the chat sidebar.
+
+- Updated dependencies [[`bdd36f0`](https://github.com/thisnick/agent-wechat/commit/bdd36f09f47f8de24b8be8c6431752fe58b48796), [`4575bdc`](https://github.com/thisnick/agent-wechat/commit/4575bdcfa8cdc2870b15428df4bbe225138640b8), [`d0b5243`](https://github.com/thisnick/agent-wechat/commit/d0b5243909bcdc14a611dcffb5c233e1caad5614), [`8290529`](https://github.com/thisnick/agent-wechat/commit/82905295d00eeb625e6f47ea747f682fbd08b2ee)]:
+  - @agent-wechat/shared@3.10.0
+
+## 0.16.0
+
+### Minor Changes
+
+- [#1273](https://github.com/thisnick/agent-wechat/pull/1273) [`62f036d`](https://github.com/thisnick/agent-wechat/commit/62f036dfea0b61a8a2f5dbc2b60292807cd49086) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: display grouped photo and video sets (`mediaGroup`) as borderless adaptive collages in chat, and add a "Send as a set" option to the attachment tray when staging 3 or more photos and videos. Recalled set members keep their recall notice visible alongside remaining items, clicking any tile opens the existing flat conversation carousel at that item, Show message jumps back to and highlights the collage, partial batch sends show failed tile overlays with Retry unsent, and same-second message ordering now uses numeric `serverId`s so set tiles stay in order. Also wires `SendPlan.media_group` into outgoing profile projection in `wechat-core` so sent media sets store `<extcommoninfo><groupinfo>` and expose `mediaGroup` immediately. Thanks to @muzi-xiaoren for the original image grouping work (#1258).
+
+- [#1267](https://github.com/thisnick/agent-wechat/pull/1267) [`2a6b083`](https://github.com/thisnick/agent-wechat/commit/2a6b08336223b65884bf69125858b825e3bbb595) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: redesign the Settings modal with a scope-aligned three-tab Information Architecture (`General`, `Accounts`, `Hubs`) built on the shared `<Dialog>` and `<ModalHeader>` primitives:
+
+  - **General**: Display (`Appearance`, `Language`), Calls (`Camera preview before video calls` toggle + passive `Microphone`, `Speaker`, and `Camera` selectors synced with `CallController`), Desktop app controls (`Open at login`, master `Message notifications`, `Notification sound`, and `Command-line tool` / `Install wx`), and `About` / `DesktopUpdates` + support links.
+  - **Accounts**: Hub-scoped multi-account manager absorbing the retired `ProfileDialog`, allowing inspection and management of any account on the current hub across clearly separated `Hub settings`, `This app (local only)` (per-account notifications with shortcut to General + local temporary cache), and `WeChat session and profile` cards; reachable from both chat and the pre-account `AccountChooser` screen.
+  - **Hubs**: Saved/current hub switcher with inline `+ Connect hub` form, Web `Switch hub` control, active remote hub credentials card, and a separated `This computer’s local hub daemon` section with Troubleshoot controls.
+
+### Patch Changes
+
+- [#1266](https://github.com/thisnick/agent-wechat/pull/1266) [`3161799`](https://github.com/thisnick/agent-wechat/commit/3161799d0cef379a3b0eebc35f031ee9a47a1904) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: standardize native modal dialogs across chats, contacts, groups, calls, Moments, Favorites, stickers, articles, and red packets onto a shared `<Dialog>` primitive with unified framing and `::backdrop`, top-layer `showModal()` lifecycle, focus restoration, drag-release-safe backdrop dismissal, and synthetic portal event isolation.
+
+- [#1260](https://github.com/thisnick/agent-wechat/pull/1260) [`b11bb0d`](https://github.com/thisnick/agent-wechat/commit/b11bb0d54a778610fd0557f2157398863c4e5ba8) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: extract a shared zero-dependency `<HorizontalScroller>` primitive for horizontal pill/filter strips and migrate the conversation category filter bar and Favorites type filter strip onto it.
+
+- [#1261](https://github.com/thisnick/agent-wechat/pull/1261) [`3787111`](https://github.com/thisnick/agent-wechat/commit/37871115a9d943b9760b1ea77cbfe39940645c3a) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: standardize circular video play overlay badges across chat media, chat history, Channels cards, Moments, and Favorites onto a shared domain-agnostic `<PlayBadge>` primitive with unified sizing, optical triangle alignment, dark mode styling, and reduced-motion support.
+
+- [#1262](https://github.com/thisnick/agent-wechat/pull/1262) [`83c555a`](https://github.com/thisnick/agent-wechat/commit/83c555add1cea2e299307148356b938d8be600d0) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: standardize toggle switch controls across conversation details, group settings, contact privacy/block cards, account notifications, and desktop preferences onto a shared zero-dependency `<Switch>` primitive with consistent design tokens, destructive tone, unknown/loading states, ref forwarding, reduced-motion support, and coarse-pointer touch targets.
+
+- Updated dependencies [[`4cb89da`](https://github.com/thisnick/agent-wechat/commit/4cb89da91c848cd7c4b4128bb38fc6a3ccb8d4ca)]:
+  - @agent-wechat/shared@3.9.0
+
+## 0.15.2
+
+### Patch Changes
+
+- [#1248](https://github.com/thisnick/agent-wechat/pull/1248) [`a516043`](https://github.com/thisnick/agent-wechat/commit/a5160439edca5495540eee4447f02890d4186c48) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: center multi-item carousel images in the media lightbox by moving arrow-clearance padding from `react-zoom-pan-pinch`'s `.photo-stage` wrapper to `.photo-viewer-body.has-arrows`.
+
+- [#1254](https://github.com/thisnick/agent-wechat/pull/1254) [`fe8b3e3`](https://github.com/thisnick/agent-wechat/commit/fe8b3e30efd341b67390e199f90ecfedfd9fd326) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: standardize icon/close button geometry (`IconButton`, `CloseButton`) and the outgoing message progress/cancel indicator (`ProgressRing`), fixing off-center and horizontally squished close buttons across pending sends, video views, composer attachments, chips, stickers, and dialogs.
+
+- [#1252](https://github.com/thisnick/agent-wechat/pull/1252) [`18029b6`](https://github.com/thisnick/agent-wechat/commit/18029b697d0bba1773543634af48e91319f664c5) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: migrate the bespoke `<Icon>` SVG path map, onboarding external-link arrows, and sticker reorder arrows onto `lucide-react` while keeping `<Logo>` and the WeChat Moments aperture mark intact.
+
+- [#1253](https://github.com/thisnick/agent-wechat/pull/1253) [`fdba18e`](https://github.com/thisnick/agent-wechat/commit/fdba18ec4cfec655c283a45deefc3ad7c6b0e0b9) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: standardize modal and dialog headers onto a shared `<ModalHeader>` primitive with centered 32x32 close buttons while preserving existing dialog lifecycle, focus management, and accessibility bindings.
+
+- [#1251](https://github.com/thisnick/agent-wechat/pull/1251) [`636d84c`](https://github.com/thisnick/agent-wechat/commit/636d84c699ad66856eafea7e2a4d1f92af5763d7) Thanks [@thisnick](https://github.com/thisnick)! - Client UI: standardize loading spinners onto a shared zero-dependency `<Spinner>` primitive with unified sizing, tones, ARIA status semantics, reduced-motion support, and a single `@keyframes ui-spinner-rotate` animation.
+
 ## 0.15.1
 
 ### Patch Changes

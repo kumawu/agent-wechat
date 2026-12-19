@@ -1,5 +1,45 @@
 # @agent-wechat/shared
 
+## 3.11.0
+
+### Minor Changes
+
+- [#1327](https://github.com/thisnick/agent-wechat/pull/1327) [`d8babe8`](https://github.com/thisnick/agent-wechat/commit/d8babe8ee2fa3054132162e312607df35b5e1a3c) Thanks [@thisnick](https://github.com/thisnick)! - Expose Moments feed update wakeups (`SnsTopItem_1`) across the event stream, HTTP API, SDK, CLI, and client UI.
+
+  - **SSE events:** `moment_feed.updated` fires once per newly observed unread friend post ID (`latestMomentId`, `author`, `authorName`, `createdAt`) when Moments sync (`CmdId 45`) updates `SnsTopItem_1`, deduplicated so server re-delivery of the same top post on later notice syncs does not re-emit. Because WeChat delivers ordinary friend posts on periodic heartbeat/sync and coalesces bursts to the latest post, consumers should fetch page 1 via `GET /moments` on wakeup. `moment_feed.read` fires when the feed indicator is marked read locally or from another device (`MomentsTimelineStatus`, AddMsg type 51 opcode 9).
+  - **HTTP API, SDK & CLI:** Added `GET /v1/accounts/{a}/moments/status` (local `sns.db` read returning `feed` indicator and `unreadNoticeCount` without querying WeChat) and `POST /v1/accounts/{a}/moments/read` (`read-state` scope, idempotent, no `Idempotency-Key`), with SDK methods `momentsStatus()` and `markMomentsRead()`, and CLI commands `wx moments status` and `wx moments read [--up-to]`.
+  - **Client UI:** Added the Moments left-rail dot (shown when unread friend posts exist with 0 unread notices; numeric notice badge retains precedence), `Feed` tab dot, and a non-disruptive in-feed wakeup pill ("New posts · Latest from … · Refresh") that refreshes page 1 and marks the feed read on click, clearing immediately on remote `moment_feed.read`.
+  - **Published Rust crates:** `wechat-protocol` adds `RemoteMomentFeedRead` and `parse_remote_moment_feed_read` (`MomentsTimelineStatus`, opcode 9). `wechat-profile` adds `MomentFeedIndicatorRecord`, `MomentFeedRead`, `ProfileReader::moment_feed_indicator`, `ProfileReader::unread_moment_notice_count`, and `apply_moment_feed_read`.
+
+- [#1328](https://github.com/thisnick/agent-wechat/pull/1328) [`0ce3ba8`](https://github.com/thisnick/agent-wechat/commit/0ce3ba8cd9aa2bd81a704c93ef449172ec0b45bf) Thanks [@thisnick](https://github.com/thisnick)! - Add scoped access key (API token) management in **Settings → Access keys** across the desktop and web UI, backed by registry schema v5 token metadata (`tokenPrefix`, `createdAt`, `lastUsedAt`, `revokedAt`), `wxk_`-prefixed token generation, typed `/v1/tokens` HTTP/SDK contracts, `GET /v1/status` caller `auth` capability metadata, human-readable `wx tokens list` table output, and protected `0600` token file export on desktop.
+
+## 3.10.1
+
+### Patch Changes
+
+- [#1315](https://github.com/thisnick/agent-wechat/pull/1315) [`2a5f2ce`](https://github.com/thisnick/agent-wechat/commit/2a5f2ce925de6fb05c31ded9e250dd086e73926f) Thanks [@muzi-xiaoren](https://github.com/muzi-xiaoren)! - Preserve PNG avatars within the 10 MiB upload limit (stripping source metadata and falling back to JPEG if PNG output exceeds 10 MiB) and raise the prepared avatar edge limit to 2560 pixels across `wechat-media` and the desktop crop dialog without enlarging smaller crops. Lower CGI 157 avatar upload chunks to 192 KiB with mid-stream transport fallback to 60 KiB / 8 KiB (excluding server rejections), automatically retry once as a 1440 px JPEG if WeChat rejects a PNG or >1440 px upload with `ret = -2`, project validated server-returned PNG or JPEG avatars (within 2 MiB, with bounded JPEG fallback) into `head_image.db`, preserve explicit binary `Content-Type` headers in `@agent-wechat/shared`, and keep Moments covers on the existing JPEG path. Thanks @muzi-xiaoren!
+
+## 3.10.0
+
+### Minor Changes
+
+- [#1298](https://github.com/thisnick/agent-wechat/pull/1298) [`bdd36f0`](https://github.com/thisnick/agent-wechat/commit/bdd36f09f47f8de24b8be8c6431752fe58b48796) Thanks [@thisnick](https://github.com/thisnick)! - Distinguish factual `article_unavailable` reasons and extract structured visible media from Official Account articles (#1282).
+
+  - HTTP 502 `article_unavailable` responses now include an optional factual `reason` (`authorization_invalid`, `destination_not_allowed`, `timeout`, `response_too_large`, `fetch_failed`, `redirect_not_allowed`, `too_many_redirects`, `http_status`, `body_missing`, or `body_empty`) and, for `http_status`, an integer `upstreamStatus` (`100..=599`). Raw transport errors, authorized URLs, request headers, and page HTML are discarded and never returned. `wx` (human and `--json` output) and `NativeApiError` in `@agent-wechat/shared` surface `reason` and `upstreamStatus`.
+  - `MessageArticle` adds an optional `media` list of visible images, videos, audio items, embedded players, and ID-only references declared inside `#js_content` in document order (distinguishing `direct`, `player`, and `reference` without synthesizing playback URLs). Media-only articles now succeed with empty `markdown` and populated `media`, and `wx` and the client UI article reader render them cleanly. Thanks to @yingjvwairen for the proposal.
+
+- [#1293](https://github.com/thisnick/agent-wechat/pull/1293) [`4575bdc`](https://github.com/thisnick/agent-wechat/commit/4575bdcfa8cdc2870b15428df4bbe225138640b8) Thanks [@thisnick](https://github.com/thisnick)! - Send a photo, video, media batch or sticker as a reply to an earlier saved message. `wx messages send` accepts `--quote-message-id` and `--quote-server-id` with `--image` and `--video` (including multi-item batches and `--as-set`, where only the first item carries the reply reference), and `wx stickers send` accepts the same quote flags. The HTTP `POST /v1/accounts/{account}/sends` route and TypeScript SDK accept an optional `quote` on `image`, `video`, `media_batch` and `sticker` sends (requiring both `read` and `send` scope), and refuse `quote` on files, voice notes and other unsupported kinds with `unsupported_quote_send_kind`. `wechat-protocol` adds `MediaQuote`, `MediaSendOptions`, `send_image_with_options`, `send_video_with_options` and `send_sticker_chunk_with_quote_raw`.
+
+- [#1293](https://github.com/thisnick/agent-wechat/pull/1293) [`d0b5243`](https://github.com/thisnick/agent-wechat/commit/d0b5243909bcdc14a611dcffb5c233e1caad5614) Thanks [@thisnick](https://github.com/thisnick)! - Send a voice note as a reply to an earlier saved message. `wx messages send --voice` accepts `--quote-message-id` and `--quote-server-id`, and `POST /v1/accounts/{account}/sends` with `kind: "voice"` accepts an optional `quote` (requiring both `read` and `send` scope). Each upload piece of a quoted voice note carries `<extcommoninfo><refermsg>` in CGI 127 field 24, and when audio longer than 60 seconds is split into multiple voice notes, only the first note carries the reply. `wechat-protocol` adds `VoiceUpload::with_quote`, `VoiceUpload::quote` and `send_voice_with_quote`.
+
+- [#1302](https://github.com/thisnick/agent-wechat/pull/1302) [`8290529`](https://github.com/thisnick/agent-wechat/commit/82905295d00eeb625e6f47ea747f682fbd08b2ee) Thanks [@thisnick](https://github.com/thisnick)! - Accept either `messageId`, `serverId`, or both in quote/reply references across `POST /v1/accounts/{account}/sends` (`text`, `image`, `video`, `voice`, `media_batch`, and `sticker`), `wx messages send`, `wx stickers send`, and the TypeScript SDK. Supplying both fields continues to cross-check the saved row's server ID and preserves existing idempotency request hashes and `wx` receipt bindings; supplying only `messageId` reads the saved row's server ID (refusing rows without one as `quote_target_unavailable`), and supplying only `serverId` looks up the unique message in the target chat.
+
+## 3.9.0
+
+### Minor Changes
+
+- [#1270](https://github.com/thisnick/agent-wechat/pull/1270) [`4cb89da`](https://github.com/thisnick/agent-wechat/commit/4cb89da91c848cd7c4b4128bb38fc6a3ccb8d4ca) Thanks [@thisnick](https://github.com/thisnick)! - Send 2 to 99 images and videos in one go, one after another in order, and optionally have WeChat show them together as one set. `wx messages send` takes repeated `--image` and `--video` flags and `--as-set`; the HTTP API takes a `media_batch` send (`client.sendMediaBatch` in the TypeScript SDK), returns one `send_batch` job, keeps sending past a failed item and ends `partial`, and its retry sends again only the items that can be retried. `wechat-protocol` adds `MediaGroup`, `send_image_with_group` and `send_video_with_group`. Thanks to @muzi-xiaoren for the original image grouping work (#1258).
+
 ## 3.8.0
 
 ### Minor Changes

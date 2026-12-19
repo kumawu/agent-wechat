@@ -2,6 +2,8 @@ import { useId, useRef, useSyncExternalStore } from "react";
 import type { Connection } from "./connection.ts";
 import { t } from "./i18n.ts";
 import { InfoPopover, type InfoPopoverHandle } from "./info-popover.tsx";
+import { Spinner } from "./primitives/spinner.tsx";
+import { Switch } from "./primitives/switch.tsx";
 import { foldDisabledReasonText, type ThreadFolding } from "./thread-folding.ts";
 import { Icon, Notice, NoticeAction, NoticeDescription } from "./ui.tsx";
 import { isWeComGroupId } from "./wecom.ts";
@@ -102,59 +104,25 @@ export function ThreadFoldSwitch({ connection, account, threadId }: { connection
                 {reasonText}
               </span>
             </div>
-            {known && state.supported ? (
-              <button
-                ref={switchRef}
-                type="button"
-                className="fold-toggle-btn is-disabled"
-                role="switch"
-                aria-labelledby={labelId}
-                aria-describedby={reasonId}
-                aria-checked={state.folded === true}
-                aria-disabled="true"
-                aria-busy={state.busy}
-                title={reasonText}
-                onBlur={handleSwitchBlur}
-                onClick={() => popoverRef.current?.toggle()}
-              >
-                <span className={`toggle-track ${state.folded ? "on" : ""}`} aria-hidden="true">
-                  <i />
-                </span>
-              </button>
-            ) : (
-              <button
-                ref={switchRef}
-                type="button"
-                className="fold-toggle-btn is-disabled"
-                aria-labelledby={labelId}
-                aria-describedby={reasonId}
-                aria-disabled="true"
-                aria-busy={state.busy}
-                title={reasonText}
-                onBlur={handleSwitchBlur}
-                onClick={() => popoverRef.current?.toggle()}
-              >
-                <span className={`toggle-track ${state.supported ? "unknown" : ""}`} aria-hidden="true">
-                  {state.supported ? <span>−</span> : <i />}
-                </span>
-              </button>
-            )}
+            <Switch
+              ref={switchRef}
+              className="fold-toggle-btn is-disabled"
+              checked={known && state.supported && state.folded === true}
+              unknown={state.supported && !known}
+              role={known && state.supported ? "switch" : null}
+              aria-labelledby={labelId}
+              aria-describedby={reasonId}
+              aria-disabled="true"
+              aria-busy={state.busy}
+              title={reasonText}
+              onBlur={handleSwitchBlur}
+              onClick={() => popoverRef.current?.toggle()}
+            />
           </>
         ) : (
-          <button
-            type="button"
-            className="group-toggle"
-            role="switch"
-            aria-label={label}
-            aria-checked={state.folded === true}
-            aria-busy={state.busy}
-            onClick={() => void model.toggle()}
-          >
+          <Switch className="group-toggle" checked={state.folded === true} label={label} aria-busy={state.busy} onToggle={() => void model.toggle()}>
             <span>{label}</span>
-            <span className={`toggle-track ${state.folded ? "on" : ""}`} aria-hidden="true">
-              <i />
-            </span>
-          </button>
+          </Switch>
         )}
         {state.supported && !known && (
           <button
@@ -171,7 +139,7 @@ export function ThreadFoldSwitch({ connection, account, threadId }: { connection
       </div>
       {state.saving && (
         <div className="fold-saving-status">
-          <span className="pin-spinner" aria-hidden="true" />
+          <Spinner size="xs" />
           <span>{savingLabel}</span>
         </div>
       )}

@@ -64,7 +64,7 @@ Set `replyTo` to the stored message's `id`, taken from history, search or messag
 }
 ```
 
-This sends a quoted text reply in a direct chat or a group. Attachments can't be combined with a quoted reply, but a group text reply can also carry mentions. Use the stored message `id`, not the server ID. Recalled or unavailable messages return an error.
+This sends a quoted reply in a direct chat or a group. `replyTo` works on text, photo, video, voice note, photo/video batch and Saved sticker sends. On a photo, video, voice note or photo/video batch reply (where only the first item carries the reply when sending several items or a split voice note), any message text is sent afterwards without a quote. File attachments can't carry a quote yet, so include message text to carry it. A group text reply can also carry mentions. Use the stored message `id`, not the server ID. Recalled or unavailable messages return an error.
 
 ## Mention people in a group
 
@@ -83,6 +83,10 @@ To mention group members, put the member IDs in `channelData` on the `message` t
 ```
 
 Use `"mentions": { "all": true }` to mention everyone. Mentions work only in group text messages, not in direct chats, attachments, voice notes or video. They can be combined with `replyTo`.
+
+## Typing indicators
+
+In 1:1 personal chats, the plugin shows WeChat's native **Typing...** indicator while OpenClaw runs a turn and switches to **Speaking...** while uploading a voice note, then clears it when the turn finishes, errors or ends with `NO_REPLY`. Timing follows OpenClaw's `agents.defaults.typingMode` and `agents.defaults.typingIntervalSeconds` settings. Group chats, WeCom chats and system chats are skipped automatically, and typing failures never block a reply.
 
 ## Calling
 

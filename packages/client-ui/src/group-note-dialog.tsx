@@ -6,7 +6,9 @@ import { emojiText } from "./emoji-text.ts";
 import type { GroupNoteSummary } from "./group-note.tsx";
 import { t } from "./i18n.ts";
 import { pause, readableError } from "./session.ts";
-import { Button, Icon } from "./ui.tsx";
+import { Button } from "./ui.tsx";
+import { Dialog } from "./primitives/dialog.tsx";
+import { ModalHeader } from "./primitives/modal-header.tsx";
 import "./contact-requests.css";
 import "./group-note.css";
 
@@ -30,8 +32,8 @@ export function GroupNoteDialog({
   target: GroupNoteDialogTarget;
   close: () => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const abort = useRef<AbortController | null>(null);
+  const entryInputRef = useRef<HTMLInputElement>(null);
   // One idempotency key per attempt, kept while a send may still be in flight.
   const attempt = useRef<{ key: string; sendId?: string }>({ key: crypto.randomUUID() });
   const [title, setTitle] = useState("");
@@ -41,12 +43,8 @@ export function GroupNoteDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
-    const dialog = ref.current;
-    if (!dialog) return;
-    dialog.showModal();
     return () => {
       abort.current?.abort();
-      dialog.close();
     };
   }, []);
   const join = target.kind === "join" ? target : null;
@@ -94,22 +92,16 @@ export function GroupNoteDialog({
 
   const heading = join ? t("groupNote.joinTitle") : t("groupNote.startTitle");
   return (
-    <dialog
-      ref={ref}
+    <Dialog
       className="contact-request-dialog group-note-dialog"
-      aria-label={heading}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) close();
-      }}
+      size="md"
+      label={heading}
+      initialFocusRef={entryInputRef}
+      closeDisabled={busy}
+      closeOnBackdrop={false}
       onClose={close}
     >
-      <div className="contact-request-heading">
-        <h2>{heading}</h2>
-        <button type="button" onClick={close} disabled={busy} aria-label={t("contactsUi.close")}>
-          <Icon name="close" />
-        </button>
-      </div>
+      <ModalHeader title={heading} onClose={close} closeLabel={t("contactsUi.close")} closeDisabled={busy} />
       {join ? (
         <div className="group-note-current">
           <p className="group-note-heading">{emojiText([join.summary.title, join.summary.format].filter(Boolean).join(" · "))}</p>
@@ -145,7 +137,7 @@ export function GroupNoteDialog({
       <label className="group-note-entry">
         <span>{join ? `${join.summary.entries.length + 1}.` : "1."}</span>
         <input
-          autoFocus
+          ref={entryInputRef}
           value={text}
           maxLength={2000}
           disabled={busy}
@@ -170,7 +162,7 @@ export function GroupNoteDialog({
           {busy ? t("groupNote.sending") : join ? t("groupNote.addEntry") : t("groupNote.start")}
         </button>
       </div>
-    </dialog>
+    </Dialog>
   );
 }
 

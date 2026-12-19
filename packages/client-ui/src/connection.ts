@@ -1,5 +1,6 @@
 import {
   NativeWeChatClient,
+  type NativeAuthContext,
   type NativeCallWebSocketFactory,
   type NativeIdentity,
   type NativeOperation,
@@ -9,12 +10,13 @@ import {
 import { BrowserCache } from "./browser-cache.ts";
 import { HubSession, type Account, type PendingSend } from "./session.ts";
 import { LoginAttempt, type SavedLogin } from "./login-attempt.ts";
-import { MediaOutbox, type PendingMedia } from "./media-outbox.ts";
+import { MediaOutbox, validPendingMediaBatch, type PendingMedia } from "./media-outbox.ts";
 import { AttachmentDrafts } from "./attachment-drafts.ts";
 import { AvatarCache } from "./avatar-cache.ts";
 import { clearCardAvatars, closeCardAvatars, invalidateCardAvatar } from "./card-avatar-cache.ts";
 import { MediaInbox } from "./media-inbox.ts";
 import { FavoriteMediaStore } from "./favorites/favorite-media-store.ts";
+import { OwnCoverCache } from "./me/own-cover-cache.ts";
 import { MomentMediaCache } from "./moments/moment-media-cache.ts";
 import { MessageRecall } from "./message-recall.ts";
 import { GroupMutations, validGroupReceipt } from "./group-creation.ts";
@@ -47,6 +49,8 @@ export type Connection = {
   serverId: string;
   /** Daemon version and build target reported by `/v1/status`. */
   hubVersion?: NativeIdentity;
+  /** Active bearer token capabilities reported by `/v1/status`, when supported by the hub. */
+  auth?: NativeAuthContext;
   loginAttempt: (account: string) => LoginAttempt;
   mediaOutbox: (account: string) => MediaOutbox;
   attachmentDrafts: AttachmentDrafts;
@@ -55,6 +59,7 @@ export type Connection = {
   incomingMedia: MediaInbox;
   favoriteMedia: FavoriteMediaStore;
   momentMedia: MomentMediaCache;
+  ownCover: OwnCoverCache;
   messageRecall: (message: NativeMessage) => MessageRecall;
   logout: (account: string) => Promise<NativeOperation>;
   clearLogout: (account: string) => void;
@@ -175,11 +180,13 @@ export async function connect(
   const incomingMedia = new MediaInbox(client, persistent);
   const favoriteMedia = new FavoriteMediaStore(client);
   const momentMedia = new MomentMediaCache(client);
+  const ownCover = new OwnCoverCache(client, { persistent });
   const stopCache = persistent.onInvalidated((account) => {
     session.invalidateLocalCache(account);
     incomingMedia.clear(account);
     favoriteMedia.clear(account);
     momentMedia.clear(account);
+    ownCover.clear(account);
     avatars.clear(account);
     clearCardAvatars(client, account);
   });
@@ -193,6 +200,17 @@ export async function connect(
     incomingMedia.invalidateMessage(account, messageId);
     invalidateCardAvatar(client, account, messageId);
   });
+  const stopOwnProfileAvatar = session.onEvent((event, account) => {
+    if (event.kind !== "contact.updated" || event.data.source !== "remote_sync") return;
+    const ownUsername = session.snapshot().accounts.find((a) => a.id === account)?.ownUsername;
+    if (ownUsername && event.data.contactId === ownUsername) {
+      void avatars.revalidateOwn(account, ownUsername).catch(() => {});
+    }
+  });
+  const stopOwnProfileAvatarGap = session.onEventGap((account) => {
+    const ownUsername = session.snapshot().accounts.find((a) => a.id === account)?.ownUsername;
+    if (ownUsername) void avatars.revalidateOwn(account, ownUsername).catch(() => {});
+  });
   const groups = new Map<string, GroupMutations>();
   const pins = new Map<string, ThreadPinning>();
   const mutes = new Map<string, ThreadMuting>();
@@ -203,6 +221,7 @@ export async function connect(
     incomingMedia.clear(account);
     favoriteMedia.clear(account);
     momentMedia.clear(account);
+    ownCover.clear(account);
     avatars.clear(account);
     clearCardAvatars(client, account);
     media.get(account)?.close();
@@ -283,6 +302,7 @@ export async function connect(
       incomingMedia.clear(account);
       favoriteMedia.clear(account);
       momentMedia.clear(account);
+      ownCover.clear(account);
       avatars.clear(account);
       clearCardAvatars(client, account);
       await session.clearLocalCache(account);
@@ -299,6 +319,7 @@ export async function connect(
       }),
     serverId: status.serverId,
     hubVersion: status.version,
+    auth: status.auth,
     close() {
       stopSignOut();
       stopCache();
@@ -313,9 +334,12 @@ export async function connect(
       stopMedia();
       stopSettings();
       stopMediaInvalidation();
+      stopOwnProfileAvatar();
+      stopOwnProfileAvatarGap();
       incomingMedia.close();
       favoriteMedia.close();
       momentMedia.close();
+      ownCover.close();
       for (const recall of recalls.values()) recall.close();
       for (const pin of pins.values()) pin.close();
       for (const mute of mutes.values()) mute.close();
@@ -348,6 +372,7 @@ export async function connect(
     incomingMedia,
     favoriteMedia,
     momentMedia,
+    ownCover,
     messageRecall(message) {
       const key = JSON.stringify([message.accountId, message.id, message.serverId]);
       let recall = recalls.get(key);
@@ -444,7 +469,9 @@ export async function connect(
                           typeof item.key === "string" &&
                           typeof item.threadId === "string" &&
                           typeof item.name === "string" &&
-                          ["file", "image", "voice", "video"].includes(item.kind),
+                          ["file", "image", "voice", "video"].includes(item.kind) &&
+                          (item.batch === undefined || validPendingMediaBatch(item.batch)) &&
+                          (item.quote === undefined || validQuoteReference(item.quote)),
                       )
                       .slice(-50)
                   : [];

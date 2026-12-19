@@ -2,7 +2,7 @@
 // cover-failed retry, unavailable ("View in WeChat"), live, and shared lightbox playback.
 import { readFile } from "node:fs/promises";
 import { ACCOUNT } from "./accounts.mjs";
-import { standardWorld } from "./shared.mjs";
+import { expectVideoStarted, standardWorld } from "./shared.mjs";
 
 async function channelsComparisonWorld(sim) {
   return sim.snapshot("channels-comparison", async () => {
@@ -38,7 +38,9 @@ async function channelsComparisonWorld(sim) {
         playable: true,
       },
     });
+    await sim.momentFeedSettled(momentVideoPost);
     await sim.client.moments(ACCOUNT.id, { refresh: true });
+    await sim.client.markMomentsRead(ACCOUNT.id);
 
     return {
       ...base,
@@ -271,7 +273,7 @@ export const channelsScenes = [
       await expect(chatLightbox).toBeVisible();
       await expect(chatLightbox.getByRole("button", { name: "Full screen" })).toBeVisible();
       await expect(chatLightbox.getByRole("button", { name: "Download" })).toBeVisible();
-      await expect(chatLightbox.locator("video")).toHaveAttribute("src", /^(blob:|https?:\/\/|\/)/);
+      await expectVideoStarted(chatLightbox.locator("video"), expect);
       await page.keyboard.press("Escape");
       await expect(chatLightbox).toBeHidden();
 

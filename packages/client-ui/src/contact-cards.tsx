@@ -15,7 +15,9 @@ import {
   type ShareCardAttempt,
   type ShareCardTarget,
 } from "./contact-card-helpers.ts";
-import { Button, Icon } from "./ui.tsx";
+import { Button } from "./ui.tsx";
+import { Dialog } from "./primitives/dialog.tsx";
+import { ModalHeader } from "./primitives/modal-header.tsx";
 import { t } from "./i18n.ts";
 import { pause, readableError } from "./session.ts";
 import { emojiText } from "./emoji-text.ts";
@@ -260,7 +262,6 @@ export function ShareContactCardDialog({
   close: () => void;
   sent: (threadId: string) => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const [query, setQuery] = useState("");
   const [selectedThread, setSelectedThread] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -270,11 +271,8 @@ export function ShareContactCardDialog({
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
     return () => {
       abortRef.current?.abort();
-      dialog.close();
     };
   }, []);
 
@@ -335,22 +333,8 @@ export function ShareContactCardDialog({
   const selectedLabel = selectedThread ? resolveName(selectedThread) : "";
 
   return (
-    <dialog
-      ref={ref}
-      className="contact-request-dialog share-card-dialog"
-      aria-label={t("contactCards.shareDialogTitle")}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) close();
-      }}
-      onClose={close}
-    >
-      <div className="contact-request-heading">
-        <h2>{t("contactCards.shareDialogTitle")}</h2>
-        <button type="button" onClick={close} disabled={busy} aria-label={t("contactsUi.close")}>
-          <Icon name="close" />
-        </button>
-      </div>
+    <Dialog className="share-card-dialog" size="md" label={t("contactCards.shareDialogTitle")} closeDisabled={busy} closeOnBackdrop={false} onClose={close}>
+      <ModalHeader title={t("contactCards.shareDialogTitle")} onClose={close} closeLabel={t("contactsUi.close")} closeDisabled={busy} />
       <div className="share-card-preview">
         <ContactCardSurface summary={target.summary} connection={connection} account={account} messageId={target.previewMessageId} />
       </div>
@@ -404,6 +388,6 @@ export function ShareContactCardDialog({
           {busy ? t("contactCards.shareSending") : selectedThread ? t("contactCards.shareSendTo", { name: selectedLabel }) : t("main.send2")}
         </button>
       </div>
-    </dialog>
+    </Dialog>
   );
 }

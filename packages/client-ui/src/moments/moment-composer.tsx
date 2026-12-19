@@ -1,10 +1,12 @@
 import { NATIVE_MAX_SOURCE_BYTES, type NativeContact, type NativeContactLabel } from "@agent-wechat/shared";
-import { AlertCircle, Film, Image, Link2, Loader2, Newspaper, Type, X } from "lucide-react";
+import { AlertCircle, Film, Image, Link2, Newspaper, Type } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
 import type { Connection } from "../connection.ts";
 import { isSavedGroupContact } from "../group-creation.ts";
 import { t } from "../i18n.ts";
+import { Dialog } from "../primitives/dialog.tsx";
+import { ModalHeader } from "../primitives/modal-header.tsx";
+import { Spinner } from "../primitives/spinner.tsx";
 import type { Account } from "../session.ts";
 import { MomentAdvancedDisclosure, MomentPhotoStrip, MomentShareFields, MomentVideoPicker } from "./moment-composer-fields.tsx";
 import {
@@ -297,7 +299,6 @@ export function MomentComposerDialog({
   onOpenOwnAlbum: () => void;
   onClose: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const headingId = useId();
   const { draft, setDraft, localError, setLocalError, addPhotos, removePhoto, selectVideo, removeVideo, setCoverFile, setCoverMode } = useMomentComposerDraft(
     prefill,
@@ -319,16 +320,6 @@ export function MomentComposerDialog({
   useEffect(() => {
     if (draft.visibilityKind === "only_me" && openPicker === "mentions") setOpenPicker(null);
   }, [draft.visibilityKind, openPicker]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    const focused = document.activeElement;
-    dialog?.showModal();
-    return () => {
-      dialog?.close();
-      if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
-    };
-  }, []);
 
   useEffect(() => {
     const abort = new AbortController();
@@ -375,25 +366,16 @@ export function MomentComposerDialog({
       : t("moments.composerPublishing");
   const errorText = localError || (!hasRecovery ? postState.error : "") || liveComposerValidationError(draft);
 
-  return createPortal(
-    <dialog
-      ref={dialogRef}
-      className="modal moments-composer-modal"
-      aria-labelledby={headingId}
-      onMouseDown={(event) => {
-        if (event.target === dialogRef.current) requestClose();
-      }}
-      onCancel={(event) => {
-        event.preventDefault();
-        requestClose();
-      }}
-    >
-      <header className="moments-composer-head">
-        <h2 id={headingId}>{draft.fromShare ? t("moments.composerShareTitle") : t("moments.composerTitle")}</h2>
-        <button type="button" className="moments-icon-btn" aria-label={t("moments.composerClose")} disabled={postState.busy} onClick={requestClose}>
-          <X size={18} strokeWidth={1.8} />
-        </button>
-      </header>
+  return (
+    <Dialog className="modal moments-composer-modal" size="lg" padded={false} labelledBy={headingId} closeDisabled={postState.busy} onClose={requestClose}>
+      <ModalHeader
+        className="moments-composer-head"
+        title={draft.fromShare ? t("moments.composerShareTitle") : t("moments.composerTitle")}
+        titleId={headingId}
+        onClose={requestClose}
+        closeLabel={t("moments.composerClose")}
+        closeDisabled={postState.busy}
+      />
 
       <form className="moments-composer-form" onSubmit={(event) => void handleSubmit(event)}>
         <div className="moments-composer-body">
@@ -606,7 +588,7 @@ export function MomentComposerDialog({
           <div className="moments-composer-progress" role="status" aria-live="polite">
             {postState.busy && (
               <>
-                <Loader2 size={14} className="moments-spinner" aria-hidden="true" />
+                <Spinner size="xs" />
                 <span>{statusText}</span>
               </>
             )}
@@ -621,7 +603,6 @@ export function MomentComposerDialog({
           </div>
         </footer>
       </form>
-    </dialog>,
-    document.body,
+    </Dialog>
   );
 }

@@ -5,12 +5,16 @@ description: Set the app language, desktop notifications and the size limit for 
 
 import { Aside, Tabs, TabItem } from '@astrojs/starlight/components';
 
-Open **Settings** in the app to change the language and notifications. Automatic
-downloads are set per account, in the app or from the CLI or HTTP API.
+Open **Settings** in the app to manage device preferences under **General** (appearance,
+language, chat font size, call devices and preview, and desktop notifications), per-account
+settings under **Accounts** (account name, automatic downloads, per-account notifications and
+local cache), scoped [API tokens](/api/tokens/) and the hub owner key under **Access keys**,
+and hub connections under **Hubs**. Automatic downloads can also be set from the
+CLI or HTTP API.
 
 ## Language
 
-Choose **Language** in Settings, or use the language menu at the bottom of the
+Choose **Language** under **Settings → General**, or use the language menu at the bottom of the
 sign-in screen. The app is available in English and Simplified Chinese (简体中文).
 
 | Choice | Shows the app in |
@@ -22,10 +26,32 @@ The desktop tray menu and message notifications follow the same choice. Text wit
 a translation yet appears in English. Message text, contact names and CLI output are
 never translated.
 
+## Chat font size
+
+Under **Settings → General → Display**, drag the **Chat font size** slider (or choose a step)
+to switch between six sizes from **Small** (12 px) to **Largest** (20 px). **Default** (13 px)
+keeps the standard message size unchanged.
+
+- When a conversation is open behind Settings, dragging the slider fades Settings out of the
+  way so you can see your real messages resize live.
+- Changes apply immediately to direct and group conversations (messages, quotes, in-chat cards,
+  system notices and the composer) without restarting, and are saved on this device.
+
+## Calls
+
+Under **Settings → General**, choose your default **Microphone**, **Speaker** (when the
+browser or desktop app supports output selection) and **Camera**, and turn **Camera preview
+before video calls** on or off. Leaving a device on **System default** follows your
+operating system. Changes are stored on this device and apply immediately to calls in the
+app; see [Make and answer calls](/use/calls/#in-call-controls) for in-call switching and
+CLI device flags.
+
 ## Notifications
 
-In the desktop app, **Message notifications** appear while the window is hidden.
-Muted chats, the chat you are reading, and old or duplicate messages stay silent.
+In the desktop app, **Message notifications** under **Settings → General** control
+notifications while the window is hidden. Muted chats, the chat you are reading, and old or
+duplicate messages stay silent. You can also turn notifications on or off per account under
+**Settings → Accounts**.
 
 Turn **Notification sound** on or off separately. Bursts of messages play at most one sound every three
 seconds. Turning **Notification sound** off also silences incoming call alerts while the window is in the
@@ -51,8 +77,8 @@ The limit can be 0 to 512 MB. `0` keeps only thumbnails and voice notes automati
 <Tabs syncKey="client">
 <TabItem label="App">
 
-Open **Settings**, enter a number of MB next to **Automatic downloads** (**Up to**),
-then choose **Save**. The largest value is 512 MB.
+Open **Settings**, choose **Accounts**, select an account, enter a number of MB next to
+**Automatic downloads** (**Up to**), then choose **Save**. The largest value is 512 MB.
 
 </TabItem>
 <TabItem label="CLI">
@@ -89,8 +115,61 @@ Reading needs the `read` scope. Changing the setting needs `media`.
 Changes apply to new attachments. Running transfers and files already downloaded are
 not affected.
 
+## Personal profile
+
+Your account's identity — profile photo, Moments cover, name, gender, region, What's Up
+(signature), Tickle (pat suffix) and personal QR code — lives under **Me** rather than
+Settings. Changes made on your phone or another device sync into the local profile and
+live UI automatically without needing `--refresh`.
+
+<Tabs syncKey="client">
+<TabItem label="App">
+
+Click your avatar at the top of the left rail to open **Me**. Edit profile fields inline,
+select **Change profile photo** or **Change cover** to crop and upload a new image, or
+open **My QR Code** to copy, save or reset your personal QR code. Your **My Moments**
+album shows the same live cover and avatar and lets you update both directly there.
+
+</TabItem>
+<TabItem label="CLI">
+
+```sh
+wx --account personal me get --refresh
+wx --account personal me set --nickname "Alex" --signature "Hello" --pat-suffix "hat"
+wx --account personal me avatar set ./avatar.png
+wx --account personal me cover set ./cover.jpg --offset 0
+wx --account personal me qr-code --output ./my-qr.png
+```
+
+See the [`wx me` reference](/reference/cli/me/) for every subcommand and flag.
+
+</TabItem>
+<TabItem label="HTTP API">
+
+```sh
+curl -X PATCH "$BASE/v1/accounts/$ACCOUNT/profile" \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"nickname": "Alex", "signature": "Hello"}'
+```
+
+Reading profile fields needs `read`, reading avatar or cover bytes needs `media`, and
+editing fields, uploading images, or reading and resetting the personal QR code needs
+`admin`. See the [profile HTTP reference](/reference/http/profile/) for every route and
+field.
+
+</TabItem>
+</Tabs>
+
 <Aside title="Good to know">
-- The limit is checked against the size the sender advertised, before the transfer
+- Changing your WeChat ID requires WeChat on your phone.
+- Once gender is set to Male or Female, WeChat allows switching between them but does not
+  allow clearing it back to unset.
+- Uploaded avatars and Moments covers accept JPEG, PNG, WebP or GIF up to 10 MiB.
+  Avatars use at most 2560 pixels per edge and keep PNG within the 10 MiB limit; other inputs and oversized PNG outputs fall back to JPEG.
+  Moments covers always use JPEG. Source metadata is removed before upload.
+  WeChat may keep a small PNG or convert it to JPEG, and if WeChat rejects a high-resolution or PNG avatar it is retried once as a 1440 px JPEG.
+- The automatic-download limit is checked against the size the sender advertised, before the transfer
   starts. Checks on the downloaded bytes still apply.
 - Changing the limit doesn't scan old history. Use [attachment downloads](/use/media/#download-files)
   for files above the limit or with unknown size.

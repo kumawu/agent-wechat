@@ -4,6 +4,8 @@
 use super::run_startup::Session;
 use super::*;
 
+#[path = "media_batch_cli.rs"]
+mod media_batch_cli;
 #[path = "request_send_cli.rs"]
 mod request_send_cli;
 use reqwest::Method;
@@ -332,9 +334,9 @@ async fn send(
         quote_server_id,
         mention,
         mention_all,
-        image,
+        media,
+        as_set,
         file,
-        video,
         video_quality,
         image_quality,
         voice,
@@ -375,6 +377,26 @@ async fn send(
         let body = serde_json::to_value(&request)?;
         let send = request_send_cli::JsonSend::new("music", thread, body, idempotency_key);
         return send.run(r, settings, detach, wait).await;
+    }
+    if as_set || media.items.len() > 1 {
+        let quote = client_actions::parse_quote_reference(quote_message_id, quote_server_id)?;
+        let batch = media_batch_cli::MediaBatchSend {
+            thread,
+            items: media.items,
+            as_set,
+            image_quality,
+            video_quality,
+            quote,
+            key: idempotency_key,
+        };
+        return batch.run(r, settings, detach, wait).await;
+    }
+    let (mut image, mut video) = (None, None);
+    for (kind, path) in media.items {
+        match kind {
+            wechat_core::MediaKind::Video => video = Some(path),
+            _ => image = Some(path),
+        }
     }
     client_actions::send_with_replay_status(
         r,
@@ -530,30 +552,34 @@ async fn messages(
     }))
 }
 
-async fn tokens(r: &Remote, command: TokenCommand) -> Result<Value> {
+async fn tokens(r: &Remote, command: TokenCommand, output: Output) -> Result<Option<Value>> {
     match command {
-        TokenCommand::List => r.get("v1/tokens").await,
+        TokenCommand::List => {
+            let value = r.get("v1/tokens").await?;
+            output.tokens(&value)?;
+            Ok(None)
+        }
         TokenCommand::Create {
             name,
             accounts,
             scopes,
             expires_at,
-        } => {
+        } => Ok(Some(
             r.post(
                 "v1/tokens",
                 json!({"name":name,"accounts":accounts,"scopes":scopes,"expiresAt":expires_at}),
             )
-            .await
-        }
-        TokenCommand::Revoke { id } => {
+            .await?,
+        )),
+        TokenCommand::Revoke { id } => Ok(Some(
             r.request(
                 Method::DELETE,
                 &format!("v1/tokens/{}", encode(&id)),
                 None,
                 None,
             )
-            .await
-        }
+            .await?,
+        )),
     }
 }
 
@@ -608,6 +634,7 @@ pub(crate) async fn dispatch(
             status
         }
         Command::Stickers { command } => stickers_cli::run(r, command).await?,
+        Command::Me { command } => me_cli::run(r, command).await?,
         Command::Moments {
             command: moments_cli::MomentsCommand::Article { id },
         } => {
@@ -669,7 +696,7 @@ pub(crate) async fn dispatch(
         Command::Messages { command } => {
             return messages(r, settings, command, output, count_send).await
         }
-        Command::Tokens { command } => tokens(r, command).await?,
+        Command::Tokens { command } => return tokens(r, command, output).await,
         Command::Events {
             command,
             after,

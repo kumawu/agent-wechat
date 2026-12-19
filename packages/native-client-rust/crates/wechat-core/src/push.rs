@@ -109,7 +109,7 @@ impl Core {
         Ok(())
     }
     async fn push_session(self: &Arc<Self>, account: &str, ready: &AtomicBool) -> Result<()> {
-        self.session_request(account, "push", |fence| {
+        self.push_session_request(account, |fence| {
             self.push_session_active(account, ready, fence)
         })
         .await
@@ -176,10 +176,7 @@ impl Core {
         self.wake_account(account);
         // The official client sends sticker pieces on the long link while it is
         // connected. This session runs them between polls until it ends.
-        let long_link = connection
-            .sends_sticker_chunks()
-            .then(|| self.open_long_link(account))
-            .flatten();
+        let long_link = self.open_long_link(account, connection.as_ref());
         let mailbox = long_link
             .as_ref()
             .map(|registration| registration.mailbox.clone());
@@ -305,6 +302,14 @@ impl Core {
                 .run_openim_sync(account, fence, OpenImTrigger::Push)
                 .await;
             self.openim_outcome(account, run)?;
+        } else if notification.is_typing_ticket_notice() {
+            let _ = self
+                .refresh_typing_tickets_if_active(
+                    account,
+                    fence,
+                    wechat_protocol::typing::TICKET_SYNC_SCENE_NOTIFIED,
+                )
+                .await;
         } else if notification.is_favorites_notice() {
             // Every notice runs the whole sync, as the official client
             // does, whatever stream it names.
@@ -456,7 +461,11 @@ fn poll_with_long_link(
     };
     let deadline = Instant::now() + timeout;
     loop {
-        mailbox.run(|chunk| connection.send_sticker_chunk(&chunk.borrowed()));
+        let size = mailbox.sticker_chunk_size;
+        mailbox.run(|chunk| connection.send_sticker_chunk(&chunk.borrowed(), size, chunk.quote))?;
+        mailbox.run_typing(|frame| {
+            connection.send_typing(frame.status, &frame.receiver, &frame.ticket)
+        })?;
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
             return Ok(None);

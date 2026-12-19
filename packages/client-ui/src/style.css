@@ -47,6 +47,7 @@ textarea {
 }
 button svg {
   pointer-events: none;
+  flex-shrink: 0;
 }
 svg.icon {
   width: 21px;
@@ -111,6 +112,20 @@ svg.icon {
   border: 2px solid var(--rail);
   border-radius: 50%;
 }
+.nav-btn .moments-rail-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+  border: 2px solid var(--rail);
+  border-radius: 50%;
+  box-sizing: content-box;
+}
+.nav-btn.active .moments-rail-dot {
+  border-color: color-mix(in srgb, #fff 9%, var(--rail));
+}
 .rail-spacer {
   flex: 1;
 }
@@ -159,12 +174,13 @@ h1 {
 .icon-btn {
   display: grid;
   place-items: center;
+  padding: 0;
   width: 34px;
   height: 34px;
   border-radius: 8px;
   color: #828283;
 }
-.icon-btn:hover {
+.icon-btn:hover:where(:not(:disabled)) {
   background: #ebebec;
   color: #47464a;
 }
@@ -207,35 +223,7 @@ h1 {
   margin: 10px 0 0;
 }
 .filter-track {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
   border-inline-start: 1px solid var(--line);
-}
-.filter-scroller {
-  flex: 1;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  mask-image: linear-gradient(
-    to right,
-    transparent,
-    #000 var(--filter-fade-left, 0px),
-    #000 calc(100% - var(--filter-fade-right, 0px)),
-    transparent
-  );
-}
-.filter-scroller[data-can-scroll-left="true"] {
-  --filter-fade-left: 14px;
-}
-.filter-scroller[data-can-scroll-right="true"] {
-  --filter-fade-right: 14px;
-}
-.filter-chips {
-  display: flex;
-  gap: 2px;
-  width: max-content;
 }
 .filter-chip {
   display: inline-flex;
@@ -249,8 +237,7 @@ h1 {
   border-radius: 6px;
   white-space: nowrap;
 }
-.filter-chip:hover,
-.filter-scroll:not(:disabled):hover {
+.filter-chip:hover {
   background-color: var(--canvas);
 }
 .filter-chip[aria-pressed="true"] {
@@ -259,25 +246,6 @@ h1 {
 }
 .filter-chip:focus-visible {
   outline-offset: -2px;
-}
-.filter-scroll {
-  display: grid;
-  place-items: center;
-  padding: 0;
-  width: 17px;
-  height: 30px;
-  flex: none;
-  border-radius: 7px;
-}
-.filter-scroll:disabled {
-  visibility: hidden;
-}
-.filter-scroll .icon {
-  width: 13px;
-  height: 13px;
-}
-.filter-scroll.previous .icon {
-  rotate: 180deg;
 }
 .filter-unread {
   display: inline-block;
@@ -299,9 +267,6 @@ h1 {
     border-block: 6px solid transparent;
     border-radius: 6px / 12px;
     background-clip: padding-box;
-  }
-  .filter-scroll {
-    display: none;
   }
 }
 .chat-list {
@@ -694,8 +659,13 @@ h1 {
   background: #eaeaeb;
   width: 28px;
   height: 28px;
+  padding: 0;
   display: grid;
   place-items: center;
+}
+.voice button .icon {
+  width: 16px;
+  height: 16px;
 }
 .wave {
   display: flex;
@@ -736,8 +706,8 @@ h1 {
   gap: 3px;
 }
 .composer-tools .icon-btn {
-  width: 29px;
-  height: 29px;
+  width: 30px;
+  height: 30px;
 }
 .composer-tools .icon {
   width: 18px;
@@ -907,30 +877,6 @@ h1 {
   justify-content: space-between;
   font-size: 11px;
   margin: 18px 0;
-}
-.switch {
-  width: 29px;
-  height: 17px;
-  border-radius: 9px;
-  background: #dbdbdc;
-  position: relative;
-}
-.switch:after {
-  content: "";
-  width: 13px;
-  height: 13px;
-  position: absolute;
-  left: 2px;
-  top: 2px;
-  background: white;
-  border-radius: 50%;
-  box-shadow: 0 1px 2px #0002;
-}
-.switch.on {
-  background: #828184;
-}
-.switch.on:after {
-  left: 14px;
 }
 .banner {
   padding: 9px 20px;
@@ -1122,20 +1068,6 @@ h1 {
   background: var(--surface);
   border-radius: 17px;
   box-shadow: 0 24px 90px #16102633;
-}
-.modal-head {
-  padding: 24px 28px 20px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--line);
-}
-.modal-head h2 {
-  font:
-    750 20px "Manrope",
-    var(--font);
-  margin: 0;
-  letter-spacing: -0.7px;
 }
 .modal-body {
   padding: 24px 28px;
@@ -1383,7 +1315,7 @@ h1 {
   color: #c6c5c7;
 }
 .dark .chat-row:hover,
-.dark .icon-btn:hover {
+.dark .icon-btn:hover:where(:not(:disabled)) {
   background: #383839;
 }
 .compact .chat-row {

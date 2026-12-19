@@ -1,6 +1,7 @@
 import { AlertCircle, RotateCw } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { t } from "./i18n.ts";
+import { Spinner } from "./primitives/spinner.tsx";
 import {
   IDLE_PULL_GESTURE,
   type PullGesturePhase,
@@ -12,7 +13,7 @@ import {
 } from "./pull-to-refresh-state.ts";
 import "./pull-to-refresh.css";
 
-const IGNORED_TARGET_SELECTOR = "input, textarea, select, video, audio, .filter-scroller";
+const IGNORED_TARGET_SELECTOR = "input, textarea, select, video, audio, .filter-scroller, .ui-horizontal-scroller";
 
 export type UsePullToRefreshOptions = {
   /** Scroll container element (reactive — reattaches listeners when conditionally mounted/unmounted). */
@@ -190,10 +191,10 @@ export function PullToRefreshIndicator({
       >
         {showSpinner && (
           <div className="pull-to-refresh-badge" role="status" aria-label={t("main.refreshing")}>
-            <span
+            <Spinner
+              size="xs"
               className={`pull-to-refresh-spinner${refreshing ? " is-spinning" : ""}`}
               style={refreshing ? undefined : { opacity: Math.max(0.25, progress), transform: `rotate(${Math.round(progress * 270)}deg)` }}
-              aria-hidden="true"
             />
           </div>
         )}

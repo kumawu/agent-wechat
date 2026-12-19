@@ -15,6 +15,8 @@ import {
 import { canDownloadMessage } from "./download-helpers.ts";
 import { isShareableContact } from "./contact-card-helpers.ts";
 import { Icon } from "./ui.tsx";
+import { Dialog } from "./primitives/dialog.tsx";
+import { ModalHeader } from "./primitives/modal-header.tsx";
 import { t } from "./i18n.ts";
 import { pause, readableError } from "./session.ts";
 import { emojiText } from "./emoji-text.ts";
@@ -110,7 +112,6 @@ export function ForwardMessagesDialog({
   close: () => void;
   forwarded: (destination: string) => void;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const allCombinable = useMemo(() => messages.length > 0 && messages.every(canCombineMessage), [messages]);
   const [mode, setMode] = useState<MessageForwardMode>(() => (initialMode === "combine" && allCombinable ? "combine" : "separate"));
   const [query, setQuery] = useState("");
@@ -124,11 +125,8 @@ export function ForwardMessagesDialog({
   const abortRef = useRef<AbortController | null>(null);
 
   useEffect(() => {
-    const dialog = ref.current!;
-    dialog.showModal();
     return () => {
       abortRef.current?.abort();
-      dialog.close();
     };
   }, []);
 
@@ -240,22 +238,15 @@ export function ForwardMessagesDialog({
   const extraCount = Math.max(0, messages.length - previewItems.length);
 
   return (
-    <dialog
-      ref={ref}
+    <Dialog
       className="contact-request-dialog forward-dialog"
-      aria-label={t("forward.dialogTitle")}
-      onCancel={(e) => {
-        e.preventDefault();
-        if (!busy) close();
-      }}
+      size="md"
+      label={t("forward.dialogTitle")}
+      closeDisabled={busy}
+      closeOnBackdrop={false}
       onClose={close}
     >
-      <div className="contact-request-heading">
-        <h2>{t("forward.dialogTitle")}</h2>
-        <button type="button" onClick={close} disabled={busy} aria-label={t("contactsUi.close")}>
-          <Icon name="close" />
-        </button>
-      </div>
+      <ModalHeader title={t("forward.dialogTitle")} onClose={close} closeLabel={t("contactsUi.close")} closeDisabled={busy} />
 
       <div className="forward-preview" aria-label={t("forward.previewLabel")}>
         <span className="forward-preview-heading">
@@ -393,6 +384,6 @@ export function ForwardMessagesDialog({
           {busy ? t("forward.sending") : selectedDest ? t("forward.sendTo", { name: selectedLabel }) : t("forward.forward")}
         </button>
       </div>
-    </dialog>
+    </Dialog>
   );
 }

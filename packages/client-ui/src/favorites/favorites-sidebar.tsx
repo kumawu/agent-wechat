@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import {
   Bookmark,
   ChevronDown,
@@ -30,7 +30,8 @@ import { InfiniteScrollSentinel } from "../infinite-scroll.tsx";
 import { PullToRefreshIndicator, usePullToRefresh } from "../pull-to-refresh.tsx";
 import { router } from "../router.ts";
 import type { Account, SessionState } from "../session.ts";
-import { Icon } from "../ui.tsx";
+import { HorizontalScroller } from "../primitives/horizontal-scroller.tsx";
+import { CloseButton } from "../ui.tsx";
 import {
   FAVORITE_FILTER_PILLS,
   FavoriteActionError,
@@ -46,6 +47,7 @@ import {
 import { ConfirmFavoriteActionDialog, CreateTagDialog, RenameTagDialog } from "./favorite-tags-popover.tsx";
 import { FavoriteSidebarThumb } from "./favorite-sidebar-thumb.tsx";
 import type { FavoritesState } from "./use-favorites.ts";
+import "../primitives/spinner.css";
 import "./favorites-sidebar.css";
 
 export function FavoriteTypeIcon({ type, size = 15 }: { type: FavoriteType; size?: number }) {
@@ -78,77 +80,26 @@ export function FavoriteTypeIcon({ type, size = 15 }: { type: FavoriteType; size
   }
 }
 
+const favoritesScrollStep = (viewportWidth: number) => Math.max(120, viewportWidth * 0.75);
+
 function FavoritesFilterStrip({ selected, onChange }: { selected: FavoriteFilterId; onChange: (filter: FavoriteFilterId) => void }) {
-  const track = useRef<HTMLDivElement>(null);
-  const scroller = useRef<HTMLDivElement>(null);
-  const chips = useRef<HTMLDivElement>(null);
-  const [overflow, setOverflow] = useState(false);
-  const [edges, setEdges] = useState({ start: true, end: true });
-
-  const updateEdges = useCallback(() => {
-    const list = scroller.current;
-    if (!list) return;
-    const start = list.scrollLeft < 1;
-    const end = list.scrollWidth - list.clientWidth - list.scrollLeft < 1;
-    setEdges((current) => (current.start === start && current.end === end ? current : { start, end }));
-  }, []);
-
-  useEffect(() => {
-    const container = track.current;
-    const row = chips.current;
-    const list = scroller.current;
-    if (!container || !row || !list) return;
-    const observer = new ResizeObserver(() => {
-      setOverflow(row.offsetWidth > container.clientWidth);
-      updateEdges();
-    });
-    observer.observe(container);
-    observer.observe(row);
-    observer.observe(list);
-    return () => observer.disconnect();
-  }, [updateEdges]);
-
-  function scrollByDir(direction: -1 | 1) {
-    const list = scroller.current;
-    if (!list) return;
-    list.scrollBy({
-      left: direction * Math.max(120, list.clientWidth * 0.75),
-      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-    });
-  }
-
   return (
     <div className="conversation-filters fav-filters" role="toolbar" aria-label={t("favorites.filterByType")}>
       <button type="button" className="filter-chip" aria-pressed={selected === "all"} onClick={() => onChange("all")}>
         {favoriteFilterLabel("all")}
       </button>
-      <div className="filter-track" ref={track}>
-        {overflow && (
-          <button
-            type="button"
-            className="filter-scroll previous"
-            aria-label={t("favorites.scrollFiltersLeft")}
-            disabled={edges.start}
-            onClick={() => scrollByDir(-1)}
-          >
-            <Icon name="chevron" />
+      <HorizontalScroller
+        className="filter-track"
+        scrollLeftLabel={t("favorites.scrollFiltersLeft")}
+        scrollRightLabel={t("favorites.scrollFiltersRight")}
+        scrollStep={favoritesScrollStep}
+      >
+        {FAVORITE_FILTER_PILLS.slice(1).map((id) => (
+          <button key={id} type="button" className="filter-chip" aria-pressed={selected === id} onClick={() => onChange(selected === id ? "all" : id)}>
+            {favoriteFilterLabel(id)}
           </button>
-        )}
-        <div className="filter-scroller" data-can-scroll-left={!edges.start} data-can-scroll-right={!edges.end} ref={scroller} onScroll={updateEdges}>
-          <div className="filter-chips" ref={chips}>
-            {FAVORITE_FILTER_PILLS.slice(1).map((id) => (
-              <button key={id} type="button" className="filter-chip" aria-pressed={selected === id} onClick={() => onChange(selected === id ? "all" : id)}>
-                {favoriteFilterLabel(id)}
-              </button>
-            ))}
-          </div>
-        </div>
-        {overflow && (
-          <button type="button" className="filter-scroll" aria-label={t("favorites.scrollFiltersRight")} disabled={edges.end} onClick={() => scrollByDir(1)}>
-            <Icon name="chevron" />
-          </button>
-        )}
-      </div>
+        ))}
+      </HorizontalScroller>
     </div>
   );
 }
@@ -234,9 +185,14 @@ export function FavoritesSidebar({
             onChange={(event) => favorites.setSearchQuery(event.target.value)}
           />
           {favorites.searchQuery && (
-            <button type="button" className="fav-search-clear" aria-label={t("favorites.clearFilter")} onClick={() => favorites.setSearchQuery("")}>
-              <X size={13} aria-hidden="true" />
-            </button>
+            <CloseButton
+              size="xs"
+              shape="circle"
+              className="fav-search-clear"
+              label={t("favorites.clearFilter")}
+              title={false}
+              onClick={() => favorites.setSearchQuery("")}
+            />
           )}
         </div>
         <FavoritesFilterStrip selected={favorites.filter} onChange={favorites.setFilter} />

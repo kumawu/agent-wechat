@@ -8,6 +8,7 @@ import { groupSettingOutcomeError, waitGroupSettingOperation } from "./group-ext
 import { GroupQrDialog } from "./group-qr-dialog.tsx";
 import { GroupAnnouncementDialog, GroupEditDialog, GroupRemarkDialog, GroupResult } from "./group-settings-dialogs.tsx";
 import { t } from "./i18n.ts";
+import { Switch } from "./primitives/switch.tsx";
 import { inventory, pause, readableError } from "./session.ts";
 import { Icon } from "./ui.tsx";
 import "./group-settings.css";
@@ -269,31 +270,18 @@ export function GroupSettings({
             <Icon name="chevron" />
           </span>
         </button>
-        {savedKnown ? (
-          <button
-            type="button"
-            className="group-toggle"
-            role="switch"
-            aria-checked={savedDisplayed === true}
-            aria-label={t("groupSettings.saveToContacts")}
-            aria-busy={savingContacts}
-            disabled={!enabled("save_to_contacts") || savingContacts || refreshing}
-            onClick={() => void toggleSavedToContacts()}
-          >
-            <span>{t("groupSettings.saveToContacts")}</span>
-            {savingContacts && <span className="pin-spinner" aria-hidden="true" />}
-            <span className={`toggle-track ${savedDisplayed ? "on" : ""}`} aria-hidden="true">
-              <i />
-            </span>
-          </button>
-        ) : (
-          <button type="button" className="group-toggle" aria-label={t("groupSettings.saveToContactsUnavailable")} disabled>
-            <span>{t("groupSettings.saveToContacts")}</span>
-            <span className="toggle-track unknown" aria-hidden="true">
-              <span>−</span>
-            </span>
-          </button>
-        )}
+        <Switch
+          className="group-toggle"
+          checked={savedDisplayed === true}
+          unknown={!savedKnown}
+          label={savedKnown ? t("groupSettings.saveToContacts") : t("groupSettings.saveToContactsUnavailable")}
+          aria-busy={savedKnown ? savingContacts : undefined}
+          disabled={!savedKnown || !enabled("save_to_contacts") || savingContacts || refreshing}
+          loading={savedKnown && savingContacts}
+          onToggle={savedKnown ? () => void toggleSavedToContacts() : undefined}
+        >
+          <span>{t("groupSettings.saveToContacts")}</span>
+        </Switch>
         {saveContactsError && (
           <p className="attachment-error group-save-error" role="alert">
             {saveContactsError}

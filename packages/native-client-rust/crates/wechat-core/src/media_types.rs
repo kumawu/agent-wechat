@@ -3,6 +3,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ts_rs::TS;
 
+#[path = "media_batch_types.rs"]
+mod batch;
+pub use batch::*;
+
 /// Largest source accepted by staging; send limits depend on the selected kind.
 pub const MAX_SOURCE_BYTES: usize = wechat_media::MAX_FILE_BYTES;
 pub const MAX_ORDINARY_SOURCE_BYTES: usize = 25 * 1024 * 1024 - 17;
@@ -99,11 +103,12 @@ pub enum VideoSendQuality {
 )]
 #[serde(rename_all = "snake_case")]
 pub enum ImageSendQuality {
-    /// Offer a compressed standard copy and thumbnail without an original.
+    /// Send only a standard copy and thumbnail, as the official clients send a photo without
+    /// "Full Image". No original is uploaded.
     #[default]
     Standard,
-    /// Send a JPEG source unchanged as the original copy, or convert another format to JPEG at
-    /// its full resolution.
+    /// Also send the original: a JPEG or PNG source unchanged, or another format converted to a
+    /// JPEG at its full resolution.
     Original,
 }
 /// Request to send an uploaded file, image, video or voice note. Upload the bytes first, then send
@@ -138,6 +143,21 @@ pub struct MediaSendRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub image_quality: Option<ImageSendQuality>,
+    /// Reply to an earlier saved message in the same chat. Valid for image, video and voice sends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub quote: Option<crate::QuoteSendReference>,
+}
+impl MediaSendRequest {
+    /// The request as a job plan seals it. `quote` is left out because this type rejects unknown
+    /// fields, so a daemon without reply sending can still read the plan, whose `media_quote`
+    /// carries the reply.
+    pub(crate) fn sealed(&self) -> Self {
+        Self {
+            quote: None,
+            ..self.clone()
+        }
+    }
 }
 /// A separately hashed still image. Its bytes never replace the source asset.
 #[derive(Clone, Debug, Serialize, Deserialize, TS, schemars::JsonSchema)]
@@ -236,12 +256,13 @@ pub struct MediaJob {
     pub id: String,
     /// ID of the account the job belongs to.
     pub account_id: String,
-    /// `send`, `download`, `sticker_prepare`, `sticker_saved`, `sticker_pack`,
+    /// `send`, `send_batch`, `download`, `sticker_prepare`, `sticker_saved`, `sticker_pack`,
     /// `sticker_acquire` or `sticker_send`.
     pub kind: String,
     /// Where the job stands: `queued`, `running`, `available` (operation finished), `accepted`
-    /// (WeChat took the send), `needs_review` (the outcome is unknown, so check before sending
-    /// again), `cancelled`, `expired`, `unsupported` or `failed`.
+    /// (WeChat took the send), `partial` (WeChat took some items of a `send_batch` but not all),
+    /// `needs_review` (the outcome is unknown, so check before sending again), `cancelled`,
+    /// `expired`, `unsupported` or `failed`.
     pub state: String,
     /// Current step: `queued`, `preparing`, `downloading`, `reserving`, `uploading`, `submitting`,
     /// `readback`, `projecting` or `completed`.
@@ -270,13 +291,27 @@ pub struct MediaJob {
     #[ts(type = "number | null")]
     pub total_bytes: Option<u64>,
     /// Details of the outcome. Its fields depend on the job, and it is null until there is
-    /// something to report.
+    /// something to report. A `send_batch` job reports a `MediaBatchResult`.
     #[ts(type = "unknown")]
     pub result: Value,
     /// When the job was created, as an RFC 3339 time.
     pub created_at: String,
     /// When the job last changed, as an RFC 3339 time.
     pub updated_at: String,
+}
+impl MediaJob {
+    /// The permission scope needed to read, cancel or retry the job: `send` for a job that sends
+    /// something, `media` otherwise.
+    pub fn scope(&self) -> &'static str {
+        if matches!(
+            self.kind.as_str(),
+            "send" | SEND_BATCH_KIND | "sticker_saved" | "sticker_pack" | "sticker_send"
+        ) {
+            "send"
+        } else {
+            "media"
+        }
+    }
 }
 pub struct MediaContent {
     pub bytes: Vec<u8>,

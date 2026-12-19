@@ -1,5 +1,4 @@
 import { type ReactNode, type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
 import { ChevronRight, Contact, FileText, Grid2x2, Link2, MapPin, MessageSquareText, Mic, Music, Radio, Smile, SquarePlay } from "lucide-react";
 import type { ChatHistory, ChatHistoryItem, MediaAsset, NativeMessage } from "@agent-wechat/shared";
 import {
@@ -22,8 +21,12 @@ import { t } from "./i18n.ts";
 import type { IncomingMedia } from "./media-inbox.ts";
 import { canAutoRetrieve, canRetrieve, downloadAsset } from "./media-variants.ts";
 import { AssetContent, MediaDownload } from "./media.tsx";
+import { PlayBadge } from "./primitives/play-badge.tsx";
+import { Spinner } from "./primitives/spinner.tsx";
 import { sharedLinkTarget } from "./shared-link-target.ts";
 import { Icon } from "./ui.tsx";
+import { Dialog } from "./primitives/dialog.tsx";
+import { ModalHeader } from "./primitives/modal-header.tsx";
 import { useVisible } from "./visible.tsx";
 import "./chat-history.css";
 
@@ -106,15 +109,6 @@ export function ChatHistoryViewer({
     },
   ]);
   const level = levels[levels.length - 1];
-  useEffect(() => {
-    const target = dialog.current;
-    const focused = document.activeElement;
-    if (target && !target.open) target.showModal();
-    return () => {
-      if (target?.open) target.close();
-      if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
-    };
-  }, []);
   const opened = useRef(false);
   useLayoutEffect(() => {
     // Only a history screen has a list; a large image or video leaves the ref empty.
@@ -131,45 +125,38 @@ export function ChatHistoryViewer({
     if (levels.length > 1) setLevels(levels.slice(0, -1));
   };
   const media = (item: ChatHistoryItem) => connection.incomingMedia.get(message.accountId, message.id, item.id);
-  return createPortal(
-    <dialog
+  return (
+    <Dialog
       ref={dialog}
-      className="contact-request-dialog chat-history-dialog"
-      aria-label={levelTitle(level)}
-      onCancel={(event) => {
-        event.preventDefault();
+      className="chat-history-dialog"
+      size="lg"
+      padded={false}
+      label={levelTitle(level)}
+      onClose={close}
+      onEscape={() => {
         if (levels.length > 1) back();
         else close();
       }}
-      // A browser may close the dialog even after a prevented cancel; keep React in step.
-      onClose={close}
-      // The dialog is a portal inside the conversation's scroller: scrolling and keys here
-      // must not page or scroll the conversation behind it.
-      onWheel={(event) => event.stopPropagation()}
-      onKeyDown={(event) => event.stopPropagation()}
-      onPointerDown={(event) => event.stopPropagation()}
-      onTouchStart={(event) => event.stopPropagation()}
-      onTouchMove={(event) => event.stopPropagation()}
-      onTouchEnd={(event) => event.stopPropagation()}
     >
-      <div className="contact-request-heading chat-history-heading">
-        {levels.length > 1 && (
-          <button type="button" aria-label={t("chatHistory.back")} onClick={back}>
-            <Icon name="back" />
-          </button>
-        )}
-        <h2>{emojiText(levelTitle(level))}</h2>
-        <button type="button" aria-label={t("contactsUi.close")} onClick={close}>
-          <Icon name="close" />
-        </button>
-      </div>
+      <ModalHeader
+        className="chat-history-heading"
+        leading={
+          levels.length > 1 ? (
+            <button type="button" className="icon-btn" aria-label={t("chatHistory.back")} onClick={back}>
+              <Icon name="back" />
+            </button>
+          ) : undefined
+        }
+        title={emojiText(levelTitle(level))}
+        onClose={close}
+        closeLabel={t("contactsUi.close")}
+      />
       {level.kind === "history" ? (
         <HistoryItems key={levels.length} list={list} items={level.items} truncated={level.truncated} media={media} connection={connection} open={push} />
       ) : (
         <LargeMedia key={level.item.id} item={level.item} model={media(level.item)} connection={connection} />
       )}
-    </dialog>,
-    document.body,
+    </Dialog>
   );
 }
 
@@ -283,11 +270,7 @@ function ItemThumbnail({ item, model, connection, open }: { item: ChatHistoryIte
         ) : (
           <MediaPlaceholder model={model} asset={asset} loaded={state.loaded} video={video} />
         )}
-        {video && (
-          <span className="video-play">
-            <Icon name="play" />
-          </span>
-        )}
+        {video && <PlayBadge size="md" className="video-play" />}
         {duration && <span className="chat-history-duration">{duration}</span>}
       </button>
       <MediaAction model={model} asset={asset} />
@@ -309,7 +292,7 @@ function MediaPlaceholder({ model, asset, loaded, video }: { model: IncomingMedi
       aria-label={problem ?? (loading ? t("chatHistory.loadingMedia") : video ? t("chatHistory.kindVideo") : t("chatHistory.kindImage"))}
     >
       <Icon name={problem ? "image-off" : video ? "play" : "image"} />
-      {loading ? <span className="media-spinner" /> : problem ? <span className="chat-history-problem">{problem}</span> : null}
+      {loading ? <Spinner size="sm" /> : problem ? <span className="chat-history-problem">{problem}</span> : null}
     </span>
   );
 }
@@ -368,7 +351,7 @@ function LargeMedia({ item, model, connection }: { item: ChatHistoryItem; model:
         <MediaAction model={model} asset={full} load={asked} automatic={false} />
         {shown && shown !== full && (working || !state.loaded) && (
           <span className="chat-history-large-status" role="status">
-            <span className="media-spinner" aria-hidden="true" />
+            <Spinner size="xs" tone="light" />
             {item.kind === "video" ? t("chatHistory.loadingVideo") : t("chatHistory.loadingOriginal")}
           </span>
         )}
@@ -405,7 +388,7 @@ function ItemFile({ item, model, connection }: { item: ChatHistoryItem; model: I
       </div>
       {!state.loaded ? (
         <span className="chat-history-file-status" role="status">
-          <span className="media-spinner" aria-hidden="true" />
+          <Spinner size="sm" />
           <span className="sr-only">{t("chatHistory.loadingMedia")}</span>
         </span>
       ) : (

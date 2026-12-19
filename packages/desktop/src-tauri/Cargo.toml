@@ -1,6 +1,6 @@
 [package]
 name = "agent-wechat-desktop"
-version = "4.7.1-kumawu.2"
+version = "4.12.0-kumawu.1"
 edition = "2021"
 license = "MIT"
 publish = false

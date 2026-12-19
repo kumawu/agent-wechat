@@ -1,4 +1,5 @@
 import { ACCOUNT } from "./accounts.mjs";
+import { assertLightboxCentered, expectVideoStarted } from "./shared.mjs";
 
 /**
  * Seeds a Moments-rich world with single-photo hero, multi-photo collage, video,
@@ -138,8 +139,10 @@ async function seedMomentsWorld(sim) {
 
   // Warm the feed and friend album caches on the hub and wait for synced notices so initial loads are deterministic.
   await sim.momentNoticesSettled(6);
+  await sim.momentFeedSettled(heroPost);
   await sim.client.moments(ACCOUNT.id, { refresh: true });
   await sim.client.moments(ACCOUNT.id, { author: "sim_mei", refresh: true });
+  await sim.client.markMomentsRead(ACCOUNT.id);
 
   return {
     mei: "sim_mei",
@@ -195,7 +198,9 @@ async function seedMomentsChannelsWorld(sim) {
     },
   });
 
+  await sim.momentFeedSettled(channelsVideoPost);
   await sim.client.moments(ACCOUNT.id, { refresh: true });
+  await sim.client.markMomentsRead(ACCOUNT.id);
 
   return { channelsVideoPost, channelsLivePost };
 }
@@ -261,7 +266,9 @@ async function seedMomentsNoticesWorld(sim) {
   });
 
   await sim.momentNoticesSettled(4);
+  await sim.momentFeedSettled(videoPost);
   await sim.client.moments(ACCOUNT.id, { refresh: true });
+  await sim.client.markMomentsRead(ACCOUNT.id);
 
   return { ownPost, videoPost, textPost };
 }
@@ -444,9 +451,8 @@ export const momentsScenes = [
       await expect(lightbox.locator(".photo-thumbnails")).toHaveCount(0);
       await expect(lightbox.locator(".photo-previous, .photo-next")).toHaveCount(0);
       const videoEl = lightbox.locator("video.moments-lightbox-video");
-      await expect(videoEl).toBeVisible();
-      await expect(videoEl).toHaveAttribute("src", /^(blob:|https?:\/\/|\/)/);
-      await assertCenteredBelowHeader(lightbox, videoEl, expect);
+      await expectVideoStarted(videoEl, expect);
+      await assertLightboxCentered(lightbox, videoEl, expect);
       await page.keyboard.press("Escape");
       await expect(lightbox).toBeHidden();
       await page.evaluate(() => {
@@ -475,9 +481,8 @@ export const momentsScenes = [
       await expect(lightbox.locator(".photo-thumbnails")).toHaveCount(0);
       await expect(lightbox.locator(".photo-previous, .photo-next")).toHaveCount(0);
       const videoEl = lightbox.locator("video.moments-lightbox-video");
-      await expect(videoEl).toBeVisible();
-      await expect(videoEl).toHaveAttribute("src", /^(blob:|https?:\/\/|\/)/);
-      await assertCenteredBelowHeader(lightbox, videoEl, expect);
+      await expectVideoStarted(videoEl, expect);
+      await assertLightboxCentered(lightbox, videoEl, expect);
     },
   },
   {
@@ -503,9 +508,8 @@ export const momentsScenes = [
       await expect(lightbox.locator(".photo-thumbnails")).toHaveCount(0);
       await expect(lightbox.locator(".photo-previous, .photo-next")).toHaveCount(0);
       const videoEl = lightbox.locator("video.moments-lightbox-video");
-      await expect(videoEl).toBeVisible();
-      await expect(videoEl).toHaveAttribute("src", /^(blob:|https?:\/\/|\/)/);
-      await assertCenteredBelowHeader(lightbox, videoEl, expect);
+      await expectVideoStarted(videoEl, expect);
+      await assertLightboxCentered(lightbox, videoEl, expect);
     },
   },
   {
@@ -530,7 +534,61 @@ export const momentsScenes = [
       const img = lightbox.locator(".photo-viewer-body img.media-preview");
       await expect(img).toBeVisible();
       await expect(img).toHaveJSProperty("complete", true);
-      await assertCenteredBelowHeader(lightbox, img, expect);
+      await assertLightboxCentered(lightbox, img, expect);
+    },
+  },
+  {
+    name: "moments-viewer-carousel",
+    route: "moments",
+    description:
+      "Multi-photo Moments carousel lightbox at desktop and phone widths with centered image, prev/next arrows, filmstrip thumbnails, navigation, and zoom reset.",
+    viewports: ["desktop", "narrow"],
+    setup: momentsWorld,
+    target: () => ({ account: ACCOUNT.id }),
+    ready: async ({ page, expect, world }) => {
+      await expect(page.locator(`[data-moment-id="${world.collagePost}"]`)).toBeVisible();
+    },
+    actions: async ({ page, expect, world }) => {
+      const collagePost = page.locator(`[data-moment-id="${world.collagePost}"]`);
+      await collagePost.scrollIntoViewIfNeeded();
+      await collagePost.locator(".moments-photo-tile").first().click();
+
+      const lightbox = page.getByRole("dialog");
+      await expect(lightbox).toBeVisible();
+      await expect(lightbox.locator(".photo-viewer-body.has-arrows")).toHaveCount(1);
+      await expect(lightbox.locator(".photo-previous")).toBeVisible();
+      await expect(lightbox.locator(".photo-next")).toBeVisible();
+      await expect(lightbox.locator(".photo-thumbnail")).toHaveCount(5);
+
+      const waitLoadedStageImage = async () => {
+        const img = lightbox.locator(".photo-viewer-body img.media-preview");
+        await expect(img).toBeVisible();
+        await expect.poll(() => img.evaluate((el) => el.complete && el.naturalWidth > 0)).toBe(true);
+        return img;
+      };
+
+      await expect(lightbox.locator(".photo-viewer-info")).toContainText("1 / 5");
+      await assertLightboxCentered(lightbox, await waitLoadedStageImage(), expect);
+
+      // Navigate via arrow and via filmstrip to verify ResetPhotoZoom keeps each item centered.
+      await lightbox.getByRole("button", { name: "Next item" }).click();
+      await expect(lightbox.locator(".photo-viewer-info")).toContainText("2 / 5");
+      await assertLightboxCentered(lightbox, await waitLoadedStageImage(), expect);
+
+      await lightbox.locator(".photo-thumbnail").nth(2).click();
+      await expect(lightbox.locator(".photo-viewer-info")).toContainText("3 / 5");
+      await assertLightboxCentered(lightbox, await waitLoadedStageImage(), expect);
+
+      // Zoom in and reset zoom (playwright.config.mjs already sets reducedMotion: "reduce",
+      // so react-zoom-pan-pinch completes synchronously under the fixed clock).
+      await lightbox.getByRole("button", { name: "Zoom in" }).click();
+      await expect(lightbox.locator(".photo-zoom-level")).not.toHaveText("100%");
+      await lightbox.getByRole("button", { name: "Reset zoom" }).click();
+      await expect(lightbox.locator(".photo-zoom-level")).toHaveText("100%");
+      await assertLightboxCentered(lightbox, await waitLoadedStageImage(), expect);
+      await page.evaluate(() => {
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+      });
     },
   },
   {
@@ -662,8 +720,7 @@ export const momentsScenes = [
       const lightbox = page.getByRole("dialog");
       await expect(lightbox).toBeVisible();
       const channelsVideo = lightbox.locator("video.moments-lightbox-video");
-      await expect(channelsVideo).toBeVisible();
-      await expect(channelsVideo).toHaveAttribute("src", /^(blob:|https?:\/\/|\/)/);
+      await expectVideoStarted(channelsVideo, expect);
       await page.keyboard.press("Escape");
       await expect(lightbox).toBeHidden();
 
@@ -689,8 +746,7 @@ export const momentsScenes = [
 
       await posterHit.tap();
       const videoEl = videoPost.locator("video.moments-video-el");
-      await expect(videoEl).toBeVisible();
-      await expect(videoEl).toHaveAttribute("src", /^(blob:|https?:\/\/|\/)/);
+      await expectVideoStarted(videoEl, expect);
       await expect(videoPost.getByRole("button", { name: "Download" })).toBeVisible();
       await expect(videoPost.getByRole("button", { name: "Open video in lightbox" })).toBeVisible();
     },
@@ -832,8 +888,7 @@ export const momentsScenes = [
       await expect(lightbox.locator(".photo-video-stage")).toHaveCount(1);
       await expect(lightbox.locator(".photo-transform")).toHaveCount(0);
       const videoEl = lightbox.locator("video.moments-lightbox-video");
-      await expect(videoEl).toBeVisible();
-      await expect(videoEl).toHaveAttribute("src", /^(blob:|https?:\/\/|\/)/);
+      await expectVideoStarted(videoEl, expect);
 
       // 3. Enter native video fullscreen via our Full screen button (targets <video> directly).
       await lightbox.getByRole("button", { name: "Full screen" }).tap();
@@ -899,25 +954,141 @@ export const momentsScenes = [
       } finally {
         await cdp.detach().catch(() => {});
       }
-      await assertCenteredBelowHeader(lightbox, videoEl, expect);
+      await assertLightboxCentered(lightbox, videoEl, expect);
+    },
+  },
+  {
+    name: "moments-feed-wakeup",
+    route: "moments",
+    description: "The Moments feed after a live moment_feed.updated wakeup: left-rail dot, Feed tab dot, and the in-feed New posts pill.",
+    viewports: ["desktop", "narrow"],
+    setup: async (sim) => {
+      const world = await momentsWorld(sim);
+      await sim.client.markMomentNoticesRead(ACCOUNT.id);
+      await sim.client.markMomentsRead(ACCOUNT.id);
+      return {
+        ...world,
+        publishFriendPost: async () => {
+          await sim.advance(60);
+          const id = await sim.momentPost({
+            author: "sim_mei",
+            text: "Evening breeze along the bay — catching the last ferry home.",
+            notify: true,
+          });
+          await sim.momentFeedSettled(id);
+          return id;
+        },
+      };
+    },
+    target: () => ({ account: ACCOUNT.id }),
+    ready: async ({ page, expect }) => {
+      await expect(page.getByRole("heading", { name: "Moments" })).toBeVisible();
+      await expect(page.getByText("Golden hour over the ridge before the fog rolled back in.", { exact: false })).toBeVisible();
+    },
+    actions: async ({ page, expect, world }) => {
+      await world.publishFriendPost();
+      const wakeup = page.getByRole("button", { name: "New posts available, refresh feed" });
+      await expect(wakeup).toBeVisible();
+      await expect(wakeup).toContainText("New posts");
+      await expect(wakeup).toContainText("Latest from Mei Chen");
+      await expect(page.locator(".moments-tab-dot")).toBeVisible();
+      await expect(page.getByRole("button", { name: "Moments, new posts" })).toBeVisible();
+    },
+  },
+  {
+    name: "moments-feed-clear-on-open",
+    route: "chats",
+    coveredBy: "moments-feed",
+    description:
+      "Clicking Moment from the sidebar clears the feed indicator when page 1 loads (even if the notified post is absent), staying on Moments keeps a newly arrived indicator until refreshed, and clicking Moment on the sidebar while on Moments refreshes and clears it.",
+    viewports: ["desktop"],
+    setup: async (sim) => {
+      const world = await momentsWorld(sim);
+      await sim.client.markMomentNoticesRead(ACCOUNT.id);
+      await sim.client.markMomentsRead(ACCOUNT.id);
+      await sim.advance(60);
+      const initialUnreadId = await sim.momentPost({
+        author: "sim_mei",
+        text: "Brief note removed before opening Moments.",
+        notify: true,
+      });
+      await sim.momentFeedSettled(initialUnreadId);
+      return {
+        ...world,
+        initialUnreadId,
+        feedStatus: () => sim.client.momentsStatus(ACCOUNT.id),
+        publishFriendPost: async (author = "sim_daniel", text = "Evening breeze along the bay — catching the last ferry home.") => {
+          await sim.advance(60);
+          const id = await sim.momentPost({
+            author,
+            text,
+            notify: true,
+          });
+          await sim.momentFeedSettled(id);
+          return id;
+        },
+      };
+    },
+    target: () => ({ account: ACCOUNT.id }),
+    prepare: async ({ page, world }) => {
+      await page.route("**/v1/accounts/*/moments*", async (route) => {
+        const url = new URL(route.request().url());
+        if (route.request().method() !== "GET" || !url.pathname.endsWith("/moments") || url.searchParams.has("author") || url.searchParams.has("before")) {
+          await route.continue();
+          return;
+        }
+        const response = await route.fetch();
+        const json = await response.json();
+        await route.fulfill({
+          response,
+          contentType: "application/json",
+          body: JSON.stringify({
+            ...json,
+            items: (json.items ?? []).filter((post) => post.id !== world.initialUnreadId),
+          }),
+        });
+      });
+    },
+    ready: async ({ page, expect }) => {
+      await expect(page.getByRole("button", { name: "Moments, new posts" })).toBeVisible();
+      await expect(page.locator(".moments-rail-dot")).toBeVisible();
+    },
+    actions: async ({ page, expect, world }) => {
+      // 1. Clicking Moment from Chats loads fresh page 1 and clears the indicator even when the notified post is absent.
+      await page.getByRole("button", { name: "Moments, new posts" }).click();
+      await expect(page.getByRole("heading", { name: "Moments" })).toBeVisible();
+      await expect(page.getByText("Golden hour over the ridge before the fog rolled back in.", { exact: false })).toBeVisible();
+      await expect(page.getByText("Brief note removed before opening Moments.")).toHaveCount(0);
+      await expect(page.locator(".moments-rail-dot")).toHaveCount(0);
+      await expect(page.locator(".moments-tab-dot")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "New posts available, refresh feed" })).toHaveCount(0);
+      await expect.poll(async () => (await world.feedStatus()).feed?.hasUnread).toBe(false);
+
+      // 2. Staying on Moments without refreshing keeps the red dot and wakeup pill for a newly arriving post.
+      await world.publishFriendPost();
+      const wakeup = page.getByRole("button", { name: "New posts available, refresh feed" });
+      await expect(wakeup).toBeVisible();
+      await expect(page.locator(".moments-rail-dot")).toBeVisible();
+      await expect(page.locator(".moments-tab-dot")).toBeVisible();
+
+      // 3. Clicking Moment on the sidebar while already on Moments refreshes the feed and clears the indicator.
+      await page.getByRole("button", { name: "Moments, new posts" }).click();
+      await expect(page.getByText("Evening breeze along the bay — catching the last ferry home.")).toBeVisible();
+      await expect(page.locator(".moments-rail-dot")).toHaveCount(0);
+      await expect(page.locator(".moments-tab-dot")).toHaveCount(0);
+      await expect(wakeup).toHaveCount(0);
+      await expect.poll(async () => (await world.feedStatus()).feed?.hasUnread).toBe(false);
+
+      // 4. Clicking the Feed tab while already on Moments also refreshes and clears a newly arrived indicator.
+      await world.publishFriendPost("sim_mei", "Late-night tea on the porch before calling it a day.");
+      await expect(wakeup).toBeVisible();
+      await expect(page.locator(".moments-tab-dot")).toBeVisible();
+      await page.getByRole("button", { name: "Feed, new posts" }).click();
+      await expect(page.getByText("Late-night tea on the porch before calling it a day.")).toBeVisible();
+      await expect(page.locator(".moments-rail-dot")).toHaveCount(0);
+      await expect(page.locator(".moments-tab-dot")).toHaveCount(0);
+      await expect(wakeup).toHaveCount(0);
+      await expect.poll(async () => (await world.feedStatus()).feed?.hasUnread).toBe(false);
     },
   },
 ];
-
-async function assertCenteredBelowHeader(lightbox, media, expect) {
-  const headBox = await lightbox.locator(".photo-viewer-head").boundingBox();
-  const bodyBox = await lightbox.locator(".photo-viewer-body").boundingBox();
-  const mediaBox = await media.boundingBox();
-  expect(headBox).not.toBeNull();
-  expect(bodyBox).not.toBeNull();
-  expect(mediaBox).not.toBeNull();
-  expect(mediaBox.width).toBeGreaterThan(240);
-  expect(mediaBox.y).toBeGreaterThanOrEqual(headBox.y + headBox.height - 1);
-  expect(mediaBox.y + mediaBox.height).toBeLessThanOrEqual(bodyBox.y + bodyBox.height + 1);
-  const bodyCenterX = bodyBox.x + bodyBox.width / 2;
-  const mediaCenterX = mediaBox.x + mediaBox.width / 2;
-  const bodyCenterY = bodyBox.y + bodyBox.height / 2;
-  const mediaCenterY = mediaBox.y + mediaBox.height / 2;
-  expect(Math.abs(mediaCenterX - bodyCenterX)).toBeLessThanOrEqual(3);
-  expect(Math.abs(mediaCenterY - bodyCenterY)).toBeLessThanOrEqual(3);
-}

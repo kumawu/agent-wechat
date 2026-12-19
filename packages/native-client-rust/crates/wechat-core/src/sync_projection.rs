@@ -8,6 +8,8 @@ use wechat_profile::{
 };
 use wechat_protocol::wire::{AddMessage, SyncCommand};
 
+#[path = "accepted_media_rows.rs"]
+mod accepted_media_rows;
 #[path = "sync_commands.rs"]
 mod commands;
 #[cfg(test)]
@@ -29,22 +31,13 @@ pub(super) struct ProjectionBlocked {
     peer_kind: Option<&'static str>,
     pub(super) reason: &'static str,
 }
-/// Blocker reasons for commands this build can't apply, where no later local
-/// work will change that: status and system controls with no supported effect
-/// (including session exit, opcode 5), own-account updates (commands 1, 35
-/// and 44), unknown commands, message types the profile writer doesn't
-/// support and unreadable control metadata. Since 2026-11-19 the owner treats these as
-/// handled instead of holding the batch and the official profile's saved sync
-/// position: `apply_sync_command_with_media` applies every supported part
-/// first, then skips the rest. Updates that wait on other local work don't
-/// hold their batch either: a group update, a sticker control, a superseded
-/// pin and contact fields with unresolved or unreadable controls are
-/// acknowledged at once, and the group refresh, sticker reconciliation or an
-/// exact contact lookup finishes them in the background. Deleting an existing
-/// contact through an unsupported path still holds: skipping it would leave a
-/// deleted contact in the profile for good.
-/// So does a recall (`revokemsg`) in a form this build doesn't accept:
-/// skipping it would leave the recalled message visible.
+/// Blocker reasons for commands this build can't apply: status/system controls
+/// with no supported effect, unknown commands, unsupported message types and
+/// unreadable control metadata. Treated as handled (since 2026-11-19) so the
+/// saved sync cursor can advance after supported parts apply. Background
+/// follow-ups (group refresh, sticker reconciliation, exact contact lookup) are
+/// also acknowledged at once; unsupported contact deletion and recall forms
+/// still hold the batch.
 const SKIPPED_BLOCKERS: [&str; 3] = [
     "unsupported_sync_control",
     "unsupported_message_projection_type",
@@ -99,12 +92,6 @@ pub(crate) fn projection_blocker(error: &anyhow::Error) -> Option<Value> {
         .and_then(|value| serde_json::to_value(value).ok())
 }
 pub(super) fn command_blocker(command: &SyncCommand) -> ProjectionBlocked {
-    // Linux 4.1.13.26 dispatch at 0x6226f90 (table 0x1f201bc) calls:
-    // 1 -> 0x6227930 -> ModUserInfo constructor 0x7ca80a0;
-    // 4 -> 0x6228370 -> DelContact constructor 0x7bfb450;
-    // 35 -> 0x62280d0 -> ModUserImg constructor 0x7cac120;
-    // 44 -> 0x6227d50 -> UserInfoExt constructor 0x7c9b410.
-    // These generated consumers establish types; complete SQL maps remain open.
     let classification = match command.id {
         1 => "mod_user_info",
         4 => "delete_contact",
@@ -202,6 +189,8 @@ fn message_blocker(message: &AddMessage) -> ProjectionBlocked {
                     Some("ClientCheckGetExtInfo") => Some("ClientCheckGetExtInfo"),
                     Some("revokemsg") => Some("revokemsg"),
                     Some("paymsg") => Some("paymsg"),
+                    Some("ilinkvoip") => Some("ilinkvoip"),
+                    Some("voipmt") => Some("voipmt"),
                     _ => Some("unknown"),
                 }
             } else if root.tag_name().name() == "appmsg" && root.tag_name().namespace().is_none() {
@@ -574,6 +563,9 @@ impl Core {
             receipt,
             origin,
         };
+        if matches!(command.id, 1 | 35 | 44) {
+            return self.apply_own_profile_sync_command(step);
+        }
         if command.id == 4 {
             return self.apply_contact_deletion(step);
         }
@@ -861,6 +853,8 @@ mod tests {
                 "functionmsg",
             ),
             ("<sysmsg type=\"revokemsg\"/>", "revokemsg"),
+            ("<sysmsg type=\"ilinkvoip\"/>", "ilinkvoip"),
+            ("<sysmsg type=\"voipmt\"/>", "voipmt"),
             ("<sysmsg type=\"private-secret\"/>", "unknown"),
         ] {
             // An incoming group system message carries its sender envelope.
@@ -1980,7 +1974,8 @@ pub(crate) mod encrypted_roundtrip {
     }
 
     #[test]
-    fn own_account_updates_unknown_commands_and_unsupported_messages_are_skipped_as_handled() {
+    fn malformed_own_account_updates_unknown_commands_and_unsupported_messages_are_skipped_as_handled(
+    ) {
         let temporary = tempfile::tempdir().unwrap();
         let store = Arc::new(Store::open(&temporary.path().join("data")).unwrap());
         store.create_account("one").unwrap();
@@ -1993,7 +1988,7 @@ pub(crate) mod encrypted_roundtrip {
             },
             SyncCommand {
                 id: 44,
-                payload: b"private-extended-info".to_vec(),
+                payload: b"\xffprivate-extended-info".to_vec(),
             },
             SyncCommand {
                 id: 9999,
@@ -3017,7 +3012,6 @@ impl Core {
     }
 
     #[allow(clippy::too_many_arguments)]
-    #[expect(clippy::too_many_lines)]
     pub(crate) fn project_accepted_media_source(
         &self,
         account: &str,
@@ -3061,6 +3055,15 @@ impl Core {
                 &options,
             )?;
         }
+        let row = accepted_media_rows::AcceptedRow {
+            destination,
+            server_message_id,
+            message_type,
+            local_type,
+            content,
+            time,
+            outgoing_source,
+        };
         let source = if let Some(source) = wechat_profile::find_projected_message(
             &location,
             &keys,
@@ -3071,103 +3074,23 @@ impl Core {
             let existing = self
                 .profile_reader(account)?
                 .message(&source, Some(&state.own_username))?;
-            let content_matches = existing.content.text.as_deref() == Some(content)
-                || existing.content.text.as_deref().is_some_and(|stored| {
-                    crate::contact_cards::contact_card_echo_matches(
-                        i64::from(message_type),
-                        destination,
-                        existing.sender.as_deref().or(Some(&state.own_username)),
-                        stored,
-                        Some(&state.own_username),
-                        content,
-                    ) || (message_type == 48
-                        && crate::runtime::forwards::location_echo_matches(
-                            destination,
-                            existing.sender.as_deref().or(Some(&state.own_username)),
-                            stored,
-                            Some(&state.own_username),
-                            content,
-                        ))
-                        || (message_type == 49
-                            && crate::runtime::forwards::app_msg_echo_matches(
-                                destination,
-                                existing.sender.as_deref().or(Some(&state.own_username)),
-                                stored,
-                                Some(&state.own_username),
-                                content,
-                            ))
-                });
-            if self
+            let has_recall = self
                 .store
                 .recall_marker(account, destination, server_message_id)?
-                .is_none()
-                && (existing.local_type != local_type.to_string()
-                    || existing.sender.as_deref() != Some(&state.own_username)
-                    || !content_matches
-                    || outgoing_source.is_some_and(|source| {
-                        crate::mentions(existing.source.text.as_deref(), Some(&state.own_username))
-                            != crate::mentions(Some(source), Some(&state.own_username))
-                    }))
-            {
-                bail!(codes::ACCEPTED_MEDIA_IDENTITY_CONFLICT)
-            }
+                .is_some();
+            accepted_media_rows::verify_existing_accepted_row(
+                &existing,
+                &state.own_username,
+                &row,
+                has_recall,
+            )?;
             source
         } else {
-            let sort = wechat_profile::choose_message_sort_sequence(
-                &location,
-                &keys,
-                destination,
-                server_message_id,
-                time,
-                &options,
-            )?;
-            let source_compressed = message_type == 43;
-            let mut fields = RawFields::new();
-            for (k, n) in [
-                ("local_type", local_type as i64),
-                ("sort_seq", sort),
-                ("create_time", time),
-                ("status", 2),
-                ("upload_status", if message_type == 43 { 3 } else { 0 }),
-                ("download_status", 0),
-                ("server_seq", 0),
-                ("origin_source", 1),
-                ("WCDB_CT_message_content", 4),
-                ("WCDB_CT_source", if source_compressed { 4 } else { 0 }),
-            ] {
-                fields.insert(k.into(), SqlValue::Integer(n.to_string()));
-            }
-            let local_source = outgoing_source
-                .unwrap_or("<msgsource><alnode><fr>1</fr></alnode></msgsource>")
-                .as_bytes();
-            fields.insert(
-                "message_content".into(),
-                wechat_profile::compressed_profile_field(content.as_bytes())?,
-            );
-            fields.insert(
-                "source".into(),
-                if source_compressed {
-                    wechat_profile::compressed_profile_field(local_source)?
-                } else {
-                    SqlValue::Text(std::str::from_utf8(local_source)?.into())
-                },
-            );
-            fields.insert("compress_content".into(), SqlValue::Text(String::new()));
-            wechat_profile::apply_message_projection(
-                &location,
-                &keys,
-                &MessageProjection {
-                    peer: destination.into(),
-                    sender: state.own_username.clone(),
-                    from: state.own_username.clone(),
-                    to: destination.into(),
-                    server_message_id: server_message_id.into(),
-                    fields,
-                    packed_other_fields: vec![],
-                },
-                &options,
+            accepted_media_rows::insert_accepted_row(
+                (&location, &keys, &options),
+                &state.own_username,
+                &row,
             )?
-            .source_id
         };
         let recalled = if let Some(marker) =
             self.store
@@ -3225,3 +3148,7 @@ mod business_sync_tests;
 #[cfg(test)]
 #[path = "sync_automatic_voice_tests.rs"]
 mod automatic_voice_tests;
+
+#[cfg(test)]
+#[path = "media_group_tests.rs"]
+mod media_group_tests;

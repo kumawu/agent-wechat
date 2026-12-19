@@ -3,6 +3,7 @@ mod account_lock;
 mod account_network;
 pub mod app_subtypes;
 mod article_markdown;
+mod article_media;
 mod async_bridge;
 mod business_contacts;
 mod call_records;
@@ -69,6 +70,7 @@ pub use moments_media::{
     etag_matches, parse_byte_range_u64, MomentMediaRangeRequest, MomentMediaStream,
     MomentStreamBody,
 };
+mod moments_feed_status;
 mod moments_notices;
 mod moments_video_stream;
 pub use moments_notices::MomentNoticeQuery;
@@ -100,7 +102,17 @@ pub use red_packet_result::{
 pub mod media_types;
 #[cfg(test)]
 mod native_compat_tests;
+mod own_profile;
+mod own_profile_types;
 mod pagination;
+pub use own_profile::{
+    OwnCoverImage, OwnProfileCover, OwnProfileGender, OwnProfilePatchInput, OwnProfileRegion,
+    OwnProfileView, OwnQrCodeStyle, OwnQrImage,
+};
+/// Prepared Moments cover thumbnail and full-resolution image pair.
+pub use wechat_media::PreparedMomentsCover;
+/// Maximum raw image upload size accepted for own avatar and Moments cover updates (10 MiB).
+pub use wechat_media::MAX_PROFILE_IMAGE_INPUT_BYTES;
 mod pats;
 pub use pats::PatSendRequest;
 mod payments;
@@ -135,6 +147,19 @@ mod recalls;
 mod thread_summaries;
 mod transfer_list;
 pub use transfer_list::TransferDirection;
+mod typing;
+pub use typing::{
+    is_typing_supported_thread, TypingDeliveryStatus, TypingMode, TypingSendRequest, TypingUpdate,
+};
+
+pub(crate) async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> anyhow::Result<T> + Send + 'static,
+) -> anyhow::Result<T> {
+    use anyhow::Context;
+    tokio::task::spawn_blocking(f)
+        .await
+        .context("account worker stopped")?
+}
 mod upload_notices;
 pub use media_types::*;
 mod runtime;

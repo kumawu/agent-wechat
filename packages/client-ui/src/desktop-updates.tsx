@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { desktopInvoke } from "./desktop.ts";
 import { t } from "./i18n.ts";
+import { Switch } from "./primitives/switch.tsx";
 type UpdateSettings = {
   currentVersion: string;
   automatic: boolean;
@@ -91,24 +92,25 @@ export function DesktopUpdates({ notice = false }: { notice?: boolean }) {
     <section className="desktop-update-settings" aria-label={t("desktopUpdates.appUpdates")}>
       <div className="setting">
         <span>
-          {t("desktopUpdates.appUpdates")}
+          <strong>{t("desktopUpdates.appUpdates")}</strong>
           <small>{description}</small>
         </span>
-        <button className="secondary" disabled={busy} onClick={() => void action("updates_check")}>
+        <button type="button" className="secondary" disabled={busy} onClick={() => void action("updates_check")}>
           {t("desktopUpdates.checkUpdates")}
         </button>
       </div>
       <div className="setting">
-        <label htmlFor="automatic-updates">{t("desktopUpdates.checkAutomatically")}</label>
-        <input
+        <label htmlFor="automatic-updates">
+          <strong>{t("desktopUpdates.checkAutomatically")}</strong>
+        </label>
+        <Switch
           id="automatic-updates"
-          type="checkbox"
           checked={settings.automatic}
           disabled={busy}
-          onChange={(event) =>
+          onChange={(automatic) =>
             void action("updates_preferences", {
               preferences: {
-                automatic: event.target.checked,
+                automatic,
                 prereleases: settings.prereleases,
               },
             })
@@ -116,17 +118,18 @@ export function DesktopUpdates({ notice = false }: { notice?: boolean }) {
         />
       </div>
       <div className="setting">
-        <label htmlFor="prerelease-updates">{t("desktopUpdates.includePrereleases")}</label>
-        <input
+        <label htmlFor="prerelease-updates">
+          <strong>{t("desktopUpdates.includePrereleases")}</strong>
+        </label>
+        <Switch
           id="prerelease-updates"
-          type="checkbox"
           checked={settings.prereleases}
           disabled={busy}
-          onChange={(event) =>
+          onChange={(prereleases) =>
             void action("updates_preferences", {
               preferences: {
                 automatic: settings.automatic,
-                prereleases: event.target.checked,
+                prereleases,
               },
             })
           }

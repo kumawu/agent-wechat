@@ -8,6 +8,9 @@ use wechat_profile::ProfileReader;
 use wechat_protocol::wire::AddMessage;
 use wechat_store::RecallMarker;
 
+#[path = "media_reply.rs"]
+mod media_reply;
+
 pub const RECALLED_BODY: &str = "[Message recalled]";
 pub(crate) struct IncomingRecall {
     pub thread: String,
@@ -203,6 +206,15 @@ pub(crate) fn incoming_recall(message: &AddMessage, own: &str) -> Result<Option<
         replacement_text: notice(revoke, "replacemsg")?,
     }))
 }
+/// Official `status` of an own message row that is still pending.
+const PENDING_OWN_STATUS: &str = "7";
+
+/// An own message whose official row is still marked pending.
+pub(crate) fn pending_own(message: &wechat_profile::Message) -> bool {
+    message.outgoing == Some(true)
+        && matches!(message.raw_fields.get("status"), Some(wechat_profile::SqlValue::Integer(n)) if n == PENDING_OWN_STATUS)
+}
+
 pub(crate) fn official_recall(message: &wechat_profile::Message) -> Option<Option<i64>> {
     if message.message_type != 10000 {
         return None;
@@ -593,8 +605,7 @@ impl Core {
                 return Ok(Some(marker));
             }
         }
-        let pending = msg.outgoing == Some(true)
-            && matches!(msg.raw_fields.get("status"),Some(wechat_profile::SqlValue::Integer(n)) if n=="7");
+        let pending = pending_own(msg);
         // An explicit pending own row may carry an older provisional server ID.
         // Exact source identity also survives a removed peer/name-map entry.
         if msg.peer.is_none() || pending {
@@ -693,9 +704,12 @@ impl Core {
         own: Option<&str>,
         reader: &wechat_profile::ProfileReader,
     ) -> Result<Value> {
-        self.normalize_recalled_with_quote_status(
+        let mut quotes =
+            media_reply::resolve(self, account, std::slice::from_ref(&msg), own, reader);
+        let value = self.normalize_recalled_with_quote_status(
             account, msg, own, reader, None, None, false, true,
-        )
+        )?;
+        Ok(media_reply::attach(value, quotes.remove(&0)))
     }
 
     pub(crate) fn normalize_recalled_batch<'a>(
@@ -728,7 +742,10 @@ impl Core {
         reader: &'a wechat_profile::ProfileReader,
         enrich_quotes: bool,
     ) -> Result<impl Iterator<Item = Result<Value>> + 'a> {
-        ensure!(messages.len() <= 200, codes::INVALID_RECALL_QUERY);
+        ensure!(
+            messages.len() <= 200 + wechat_profile::MAX_MEDIA_GROUP_TAIL,
+            codes::INVALID_RECALL_QUERY
+        );
         let current: Vec<_> = messages
             .iter()
             .filter_map(|message| {
@@ -740,7 +757,10 @@ impl Core {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        let current_markers = self.store.recalled_targets(account, &current)?;
+        let mut current_markers = BTreeSet::new();
+        for chunk in current.chunks(200) {
+            current_markers.extend(self.store.recalled_targets(account, chunk)?);
+        }
         let targets: Vec<_> = messages
             .iter()
             .filter(|_| enrich_quotes)
@@ -752,49 +772,70 @@ impl Core {
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect();
-        let mut recalled = self.store.recalled_targets(account, &targets)?;
+        let mut recalled = BTreeSet::new();
+        for chunk in targets.chunks(200) {
+            recalled.extend(self.store.recalled_targets(account, chunk)?);
+        }
         let missing: Vec<_> = targets
             .into_iter()
             .filter(|target| !recalled.contains(target))
             .collect();
         let payments = crate::payments::PaymentStatuses::load(reader, &messages);
-        reader.visit_messages_by_server_ids::<anyhow::Error>(&missing, own, |original| {
-            // Normal rows need no second per-target journal read. An official
-            // recall or a pending own row still uses the existing observer to
-            // retain repair/dedup evidence and exact-source recall admission.
-            let pending = original.outgoing == Some(true)
-                && matches!(original.raw_fields.get("status"), Some(wechat_profile::SqlValue::Integer(n)) if n == "7");
-            if (official_recall(&original).is_some() || pending)
-                && self.observe_profile_recall(account, &original)?.is_some()
-            {
-                if let (Some(thread), Some(server)) = (original.peer, original.server_message_id) {
-                    recalled.insert((thread, server));
+        for chunk in missing.chunks(200) {
+            reader.visit_messages_by_server_ids::<anyhow::Error>(chunk, own, |original| {
+                // Normal rows need no second per-target journal read. An official
+                // recall or a pending own row still uses the existing observer to
+                // retain repair/dedup evidence and exact-source recall admission.
+                let pending = pending_own(&original);
+                if (official_recall(&original).is_some() || pending)
+                    && self.observe_profile_recall(account, &original)?.is_some()
+                {
+                    if let (Some(thread), Some(server)) =
+                        (original.peer, original.server_message_id)
+                    {
+                        recalled.insert((thread, server));
+                    }
                 }
-            }
-            Ok(())
-        })?;
-        Ok(messages.into_iter().map(move |message| {
-            let marker_absent = message.peer.as_ref().zip(message.server_message_id.as_ref())
-                .is_some_and(|(thread, server)| !current_markers.contains(&(thread.clone(), server.clone())))
-                && official_recall(&message).is_none()
-                && !(message.outgoing == Some(true)
-                    && matches!(message.raw_fields.get("status"), Some(wechat_profile::SqlValue::Integer(n)) if n == "7"));
-            let quoted_recalled = message
-                .peer
-                .as_ref()
-                .zip(crate::quotes::message_app(&message).and_then(|app| app.reference))
-                .is_some_and(|(thread, (server, _))| recalled.contains(&(thread.clone(), server)));
-            self.normalize_recalled_with_quote_status(
-                account,
-                message,
-                own,
-                reader,
-                Some(quoted_recalled),
-                Some(&payments),
-                marker_absent,
-                false,
-            )
-        }))
+                Ok(())
+            })?;
+        }
+        let mut media_quotes = if enrich_quotes {
+            media_reply::resolve(self, account, &messages, own, reader)
+        } else {
+            Default::default()
+        };
+        Ok(messages
+            .into_iter()
+            .enumerate()
+            .map(move |(index, message)| {
+                let marker_absent = message
+                    .peer
+                    .as_ref()
+                    .zip(message.server_message_id.as_ref())
+                    .is_some_and(|(thread, server)| {
+                        !current_markers.contains(&(thread.clone(), server.clone()))
+                    })
+                    && official_recall(&message).is_none()
+                    && !pending_own(&message);
+                let quoted_recalled = message
+                    .peer
+                    .as_ref()
+                    .zip(crate::quotes::message_app(&message).and_then(|app| app.reference))
+                    .is_some_and(|(thread, (server, _))| {
+                        recalled.contains(&(thread.clone(), server))
+                    });
+                let value = self.normalize_recalled_with_quote_status(
+                    account,
+                    message,
+                    own,
+                    reader,
+                    Some(quoted_recalled),
+                    Some(&payments),
+                    marker_absent,
+                    false,
+                )?;
+                Ok(media_reply::attach(value, media_quotes.remove(&index)))
+            }))
     }
 
     #[allow(clippy::too_many_arguments)]

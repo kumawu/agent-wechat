@@ -86,25 +86,15 @@
   color: var(--muted);
 }
 
-.support-prompt-close {
-  width: 24px;
-  height: 24px;
-  border-radius: 6px;
+.support-prompt-close.icon-btn {
   color: var(--muted);
-  display: grid;
-  place-items: center;
-  flex-shrink: 0;
   margin: -2px -4px 0 0;
 }
 
-.support-prompt-close:hover {
+.support-prompt-close.icon-btn:hover:not(:disabled),
+.dark .support-prompt-close.icon-btn:hover:not(:disabled) {
   background: var(--canvas);
   color: var(--ink);
-}
-
-.support-prompt-close .icon {
-  width: 15px;
-  height: 15px;
 }
 
 .support-prompt-actions {
@@ -157,18 +147,6 @@
 .support-prompt-btn .icon {
   width: 13px;
   height: 13px;
-}
-
-.settings-modal .setting.support-settings {
-  padding: 20px 0 0;
-  border-bottom: 0;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.settings-modal .account-settings + .setting.support-settings {
-  margin-top: 20px;
-  border-top: 1px solid var(--line);
 }
 
 .support-settings-links {

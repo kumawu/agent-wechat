@@ -1,6 +1,7 @@
 use anyhow::Result;
 use serde_json::Value;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+use wechat_api::contracts::NativeMediaGroup;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Output {
@@ -98,6 +99,96 @@ impl Output {
         }
         Ok(())
     }
+
+    pub(crate) fn tokens(self, value: &Value) -> Result<()> {
+        if self.json {
+            return self.print(value);
+        }
+        let Some(items) = value["items"].as_array() else {
+            return self.print(value);
+        };
+        super::outcome::record(value);
+        if items.is_empty() {
+            println!("No access keys found.");
+        } else {
+            let now = wechat_store::unix_seconds();
+            print_table(
+                [
+                    "Name",
+                    "Prefix",
+                    "Accounts",
+                    "Scopes",
+                    "Status",
+                    "Last used",
+                    "Expires",
+                    "ID",
+                ],
+                items.iter().map(|item| token_row(item, now)),
+            );
+        }
+        Ok(())
+    }
+}
+
+fn format_unix_time(seconds: Option<i64>) -> String {
+    seconds
+        .and_then(|value| chrono::DateTime::from_timestamp(value, 0))
+        .map(|dt| dt.format("%Y-%m-%d %H:%MZ").to_string())
+        .unwrap_or_else(|| "—".into())
+}
+
+fn token_row(token: &Value, now: i64) -> [String; 8] {
+    let name = token["name"].as_str().unwrap_or("—");
+    let prefix = token["tokenPrefix"]
+        .as_str()
+        .map(|p| format!("{p}…"))
+        .unwrap_or_else(|| "—".into());
+    let accounts = token["accounts"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "—".into());
+    let scopes = token["scopes"]
+        .as_array()
+        .map(|list| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .collect::<Vec<_>>()
+                .join(",")
+        })
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "—".into());
+    let expires_at = token["expiresAt"].as_i64();
+    let status = if token["revoked"].as_bool() == Some(true) {
+        "revoked"
+    } else if expires_at.is_some_and(|ts| ts <= now) {
+        "expired"
+    } else {
+        "active"
+    };
+    let last_used = token["lastUsedAt"]
+        .as_i64()
+        .map(|ts| format_unix_time(Some(ts)))
+        .unwrap_or_else(|| "never".into());
+    let expires = expires_at
+        .map(|ts| format_unix_time(Some(ts)))
+        .unwrap_or_else(|| "never".into());
+    let id = token["id"].as_str().unwrap_or("—");
+    [
+        shortened(name, 24),
+        one_line(&prefix),
+        shortened(&accounts, 20),
+        shortened(&scopes, 28),
+        status.into(),
+        last_used,
+        expires,
+        one_line(id),
+    ]
 }
 
 fn print_table<const N: usize>(headers: [&str; N], items: impl Iterator<Item = [String; N]>) {
@@ -144,22 +235,23 @@ fn message_row(message: &Value) -> [String; 4] {
                 "Unknown sender"
             })
     };
+    let label = match kind {
+        Some(3) => "[Photo]",
+        Some(34) => "[Voice message]",
+        Some(43 | 62) => "[Video]",
+        Some(47) => "[Sticker]",
+        Some(wechat_core::app_subtypes::MESSAGE_TYPE) => app_message_label(message),
+        _ => "[Message text unavailable]",
+    };
     let body = message["recall"]["replacementText"]
         .as_str()
         .or_else(|| message["body"].as_str())
         .or_else(|| message["content"]["text"].as_str())
         .filter(|text| !text.trim().is_empty())
-        .unwrap_or(match kind {
-            Some(3) => "[Photo]",
-            Some(34) => "[Voice message]",
-            Some(43 | 62) => "[Video]",
-            Some(47) => "[Sticker]",
-            Some(wechat_core::app_subtypes::MESSAGE_TYPE) => app_message_label(message),
-            _ => "[Message text unavailable]",
-        });
+        .map_or_else(|| media_group_label(message, label), str::to_owned);
     let body = match upload_size(message) {
         Some(size) => format!("{body} ({})", format_size(size)),
-        None => body.to_owned(),
+        None => body,
     };
     let id = message["id"]
         .as_str()
@@ -178,6 +270,21 @@ fn message_row(message: &Value) -> [String; 4] {
         one_line(timestamp.as_deref().unwrap_or("—")),
         id,
     ]
+}
+
+/// `label` with the size of the group of photos and videos the message was
+/// sent in, such as `[Photo, group of 3]`. Only photos, videos and recalled
+/// members carry a group, and a recalled one always has a body.
+fn media_group_label(message: &Value, label: &str) -> String {
+    let Ok(group) = serde_json::from_value::<NativeMediaGroup>(message["mediaGroup"].clone())
+    else {
+        return label.to_owned();
+    };
+    let name = label.trim_start_matches('[').trim_end_matches(']');
+    match group.count {
+        0 => format!("[{name}, group]"),
+        count => format!("[{name}, group of {count}]"),
+    }
 }
 
 /// The size of the file an upload notice announces, from its summary.
@@ -501,6 +608,26 @@ mod tests {
         let text = serde_json::json!({"type":49,"appMessageType":6,"body":"[File] q3.pdf"});
         assert_eq!(body(text), "[File] q3.pdf");
         assert_eq!(body(serde_json::json!({"type":49})), "[Shared content]");
+    }
+
+    #[test]
+    fn grouped_photos_and_videos_print_their_group_size() {
+        let body = |message: Value| message_row(&message)[1].clone();
+        let group = serde_json::json!({"id":"g","count":3,"type":1});
+        assert_eq!(
+            body(serde_json::json!({"type":3,"body":null,"mediaGroup":group})),
+            "[Photo, group of 3]"
+        );
+        assert_eq!(
+            body(
+                serde_json::json!({"type":43,"body":null,"mediaGroup":{"id":"g","count":0,"type":0}})
+            ),
+            "[Video, group]"
+        );
+        assert_eq!(body(serde_json::json!({"type":3,"body":null})), "[Photo]");
+        let recalled =
+            serde_json::json!({"type":10000,"body":"[Message recalled]","mediaGroup":group});
+        assert_eq!(body(recalled), "[Message recalled]");
     }
 
     #[test]

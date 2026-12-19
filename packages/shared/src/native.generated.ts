@@ -46,7 +46,7 @@ id: string,
  */
 sourceId: string,
 /**
- * Verified original GIF output, available through the normal media endpoint.
+ * Verified original PNG or GIF output, available through the normal media endpoint.
  */
 original: MediaAsset,
 /**
@@ -66,11 +66,11 @@ width: number,
  */
 height: number,
 /**
- * Sum of retained GIF delays in milliseconds.
+ * Sum of retained frame delays in milliseconds, zero for a static PNG.
  */
 durationMs: number,
 /**
- * Applied transformations, empty when original GIF bytes were retained.
+ * Applied transformations, empty when original PNG or GIF bytes were retained.
  */
 transformations: Array<string>,
 /**
@@ -289,7 +289,11 @@ threadId: string,
 /**
  * Stable source selection, revalidated before submission.
  */
-source: StickerSendSource, };
+source: StickerSendSource,
+/**
+ * Reply to an earlier saved message in the same chat.
+ */
+quote?: QuoteSendReference, };
 export type GroupNoteSendRequest = { "kind": "group_note",
 /**
  * ID of the group.
@@ -683,6 +687,112 @@ text?: string,
  * Ordered text and media blocks for the note (at most 30 media attachments).
  */
 blocks?: Array<FavoriteNoteBlock>, };
+export type OwnProfileGender = "unspecified" | "male" | "female";
+export type OwnProfileRegion = {
+/**
+ * Country code or label (empty when unset).
+ */
+country: string,
+/**
+ * Province or state (empty when unset).
+ */
+province: string,
+/**
+ * City (empty when unset).
+ */
+city: string, };
+export type OwnProfileCover = {
+/**
+ * True when the account has a custom Moments cover image available to read.
+ */
+available: boolean,
+/**
+ * WeChat `SnsObject` ID of the cover as a decimal string, when present.
+ */
+objectId: string | null,
+/**
+ * Vertical cover crop offset scaled by 10,000 (0 = centered).
+ */
+offset: number,
+/**
+ * Stable revision hash that changes whenever the cover image changes.
+ */
+revision: string | null, };
+export type OwnProfileView = {
+/**
+ * Local daemon account ID.
+ */
+accountId: string,
+/**
+ * WeChat internal username (`wxid_...`).
+ */
+username: string,
+/**
+ * Custom WeChat ID, null when unset. Changing WeChat ID requires the mobile app.
+ */
+alias: string | null,
+/**
+ * Display nickname.
+ */
+nickname: string,
+/**
+ * Account gender (`unspecified`, `male`, or `female`).
+ */
+gender: OwnProfileGender,
+/**
+ * Account region (`country`, `province`, `city`).
+ */
+region: OwnProfileRegion,
+/**
+ * Personal signature / "What's Up" text (empty when unset).
+ */
+signature: string,
+/**
+ * Pat / "Tickle" suffix text (empty when unset).
+ */
+patSuffix: string,
+/**
+ * Server pat-suffix version counter.
+ */
+patSuffixVersion: number,
+/**
+ * True when an avatar image is available at `/v1/accounts/{a}/profile/avatar`.
+ */
+avatarAvailable: boolean,
+/**
+ * Stable revision hash that changes when the avatar changes, for cache busting.
+ */
+avatarRevision: string | null,
+/**
+ * Moments cover availability and revision metadata.
+ */
+cover: OwnProfileCover,
+/**
+ * RFC 3339 timestamp of the last live `getprofile` sync, when known.
+ */
+syncedAt: string | null, };
+export type OwnProfilePatchInput = {
+/**
+ * New display nickname (non-empty, up to 64 UTF-8 bytes).
+ */
+nickname?: string,
+/**
+ * New gender (`male` or `female`). Clearing back to `unspecified` once set is refused.
+ */
+gender?: OwnProfileGender,
+/**
+ * New region values (empty strings clear the region).
+ */
+region?: OwnProfileRegion,
+/**
+ * New personal signature / "What's Up" (up to 60 half-width units; empty clears).
+ */
+signature?: string,
+/**
+ * New pat / "Tickle" suffix (up to 16 UTF-8 bytes; empty clears).
+ */
+patSuffix?: string, };
+export type OwnQrCodeStyle = "classic" | "colorful";
 export type FavoriteNoteChangeOutcome = "applied" | "conflict_copy" | "refused" | "unconfirmed";
 export type FavoriteNoteChange = {
 /**
@@ -1685,7 +1795,8 @@ type: number,
  */
 state?: string,
 /**
- * ID of the quoted message's sender, when the reply says who it was.
+ * ID of the quoted message's sender: from the reply when it says who it was, or from the saved
+ * original for a photo, voice note, video or sticker reply.
  */
 senderId?: string,
 /**
@@ -2198,6 +2309,21 @@ recalledAt?: string,
  * The notice text WeChat saved in place of the message. Omitted or null when there is none.
  */
 replacementText?: string | null, };
+export type NativeMediaGroup = {
+/**
+ * The ID every message of the group shares, as WeChat sent it.
+ */
+id: string,
+/**
+ * How many photos and videos the sender put in the group, or 0 when the message does not say.
+ * Some of them may not have arrived, or may have been recalled.
+ */
+count: number,
+/**
+ * WeChat's type for the group: 1 for photos and videos sent together, or 0 when the message
+ * does not say.
+ */
+type: number, };
 export type NativeMessage = {
 /**
  * Message ID. Pass it back unchanged to routes that take a message ID.
@@ -2231,7 +2357,8 @@ type: number,
  */
 appMessageType?: number,
 /**
- * The message this one replies to, when it is a quote reply. Null otherwise.
+ * The message this one replies to: for a quote reply, and for a photo, voice note, video or
+ * sticker sent as a reply when the original is found in the same chat. Null otherwise.
  */
 quote?: NativeQuoteReference,
 /**
@@ -2260,6 +2387,11 @@ chatHistory?: ChatHistory,
  * `[Message recalled]`.
  */
 recall?: NativeRecallInfo,
+/**
+ * The group of photos and videos this photo or video was sent in, which WeChat shows together
+ * as one collage. Kept when the message is recalled. Omitted for other messages.
+ */
+mediaGroup?: NativeMediaGroup,
 /**
  * `outgoing` when this account sent the message and `incoming` when someone else did. Null for
  * system notices and when it cannot be determined.
@@ -3247,7 +3379,11 @@ version: NativeIdentity,
 /**
  * Daemon state. It is `ready` while the daemon is serving requests.
  */
-state: string, };
+state: string,
+/**
+ * Capabilities and identity of the bearer token authenticating this request.
+ */
+auth?: NativeAuthContext, };
 export type AccountSettings = {
 /**
  * Largest advertised size in bytes that the daemon downloads automatically for this account,
@@ -3294,23 +3430,114 @@ skippedControls: Array<SkippedControlCount>,
  * Number of retired idempotency key and operation ID digests kept to prevent replay.
  */
 retiredKeys: number, };
-export type TokenRequest = {
+export type TokenScope = "read" | "media" | "send" | "read-state" | "login" | "calls" | "admin";
+export type NativeTokenKind = "owner" | "scoped";
+export type NativeAuthContext = {
 /**
- * A label for the token.
+ * Whether this request uses the hub's owner token or a scoped API token.
  */
-name: string,
+kind: NativeTokenKind,
 /**
- * Account IDs the token can use, or `*` for every account.
+ * True when this token may list, create and revoke API tokens (`/v1/tokens`).
+ */
+canManageTokens: boolean,
+/**
+ * Stable ID of the scoped token. Omitted for the owner token.
+ */
+tokenId?: string,
+/**
+ * Human-readable label of the scoped token. Omitted for the owner token.
+ */
+tokenName?: string,
+/**
+ * Account IDs this token may access, or `["*"]` for every account.
  */
 accounts: Array<string>,
 /**
- * Scopes the token grants: `read`, `send`, `media`, `login`, `calls`, `admin` and so on.
+ * Permission scopes granted to this token (all scopes for the owner token).
  */
-scopes: Array<string>,
+scopes: Array<TokenScope>,
+/**
+ * Unix time in seconds when this token expires. Omitted when it does not expire.
+ */
+expiresAt?: number, };
+export type TokenRequest = {
+/**
+ * A label for the token (1 to 128 UTF-8 bytes, trimmed, no control characters).
+ */
+name: string,
+/**
+ * Account IDs the token can use, or `["*"]` for every account.
+ */
+accounts: Array<string>,
+/**
+ * Scopes the token grants: `read`, `media`, `send`, `read-state`, `login`, `calls` or `admin`.
+ */
+scopes: Array<TokenScope>,
 /**
  * Unix time in seconds when the token stops working. Omit it for no expiry.
  */
 expiresAt?: number, };
+export type NativeAccessToken = {
+/**
+ * Stable token identifier (UUID).
+ */
+id: string,
+/**
+ * Human-readable label for the token.
+ */
+name: string,
+/**
+ * Non-secret leading characters of the token for identification, when recorded.
+ */
+tokenPrefix?: string,
+/**
+ * Account IDs the token may access, or `["*"]` for every account.
+ */
+accounts: Array<string>,
+/**
+ * Permission scopes granted to this token.
+ */
+scopes: Array<TokenScope>,
+/**
+ * Unix time in seconds when the token was created, when recorded.
+ */
+createdAt?: number,
+/**
+ * Unix time in seconds when the token expires, or null if it does not expire.
+ */
+expiresAt: number | null,
+/**
+ * Unix time in seconds when the token was last accepted by the hub, when recorded.
+ */
+lastUsedAt?: number,
+/**
+ * True once the token has been revoked.
+ */
+revoked: boolean,
+/**
+ * Unix time in seconds when the token was revoked, when recorded.
+ */
+revokedAt?: number, };
+export type NativeAccessTokenList = {
+/**
+ * Issued API tokens, active newest first.
+ */
+items: Array<NativeAccessToken>, };
+export type NativeIssuedAccessToken = {
+/**
+ * Secret bearer token value. Returned only in this response and never stored in plaintext.
+ */
+token: string,
+/**
+ * Metadata for the newly created token.
+ */
+grant: NativeAccessToken, };
+export type NativeRevokedAccessToken = {
+/**
+ * True when a token with this ID existed and is now revoked; false when no token matched.
+ */
+revoked: boolean, };
 export type MomentsQuery = {
 /**
  * List this WeChat ID's album (the account's own included) instead of the feed.
@@ -3500,14 +3727,15 @@ export type NativeUploadRelease = {
 released: boolean, };
 export type QuoteSendReference = {
 /**
- * ID of the saved message to quote, copied from `id` on the message.
+ * ID of the saved message to quote, copied from `id` on the message. Optional when
+ * `serverId` is given.
  */
-messageId: string,
+messageId?: string,
 /**
- * The quoted message's `serverId`, copied as a string. The request is refused if it does not
- * match the saved message.
+ * Exact server ID of the quoted message, copied as a string from `serverId`. Optional when
+ * `messageId` is given; when both are given, the request is refused if they do not match.
  */
-serverId: string, };
+serverId?: string, };
 export type TextMentionPosition = {
 /**
  * UTF-16 offset in the text where the mention starts, at the `@` character.
@@ -4285,6 +4513,38 @@ export type NativeReadRequest = {
  * changed since.
  */
 expectedVersion: string, };
+export type TypingMode = "typing" | "recording";
+export type TypingSendRequest = {
+/**
+ * True to start or refresh the indicator; false to clear it immediately.
+ */
+active: boolean,
+/**
+ * Indicator kind: `typing` (default) or `recording`.
+ */
+mode?: TypingMode, };
+export type TypingDeliveryStatus = "sent" | "unsupported_thread" | "ticket_unavailable" | "disconnected";
+export type TypingUpdate = {
+/**
+ * Target conversation ID.
+ */
+threadId: string,
+/**
+ * Whether the request asked to show (`true`) or clear (`false`) the indicator.
+ */
+active: boolean,
+/**
+ * Indicator mode that was requested.
+ */
+mode: TypingMode,
+/**
+ * True when the typing frame was submitted to WeChat.
+ */
+delivered: boolean,
+/**
+ * Outcome status explaining delivery or why the request was skipped.
+ */
+status: TypingDeliveryStatus, };
 export type NativeForgetRequest = {
 /**
  * Must be true. It confirms that the credentials should be deleted.
@@ -4439,7 +4699,127 @@ videoQuality?: VideoSendQuality,
  * `original` includes a full-resolution original; `standard`, the default, offers only
  * compressed standard and thumbnail copies. Only valid for image sends.
  */
+imageQuality?: ImageSendQuality,
+/**
+ * Reply to an earlier saved message in the same chat. Valid for image, video and voice sends.
+ */
+quote?: QuoteSendReference, };
+export type MediaBatchSendKind = "media_batch";
+export type MediaBatchSendRequest = {
+/**
+ * Must be `media_batch`.
+ */
+kind: MediaBatchSendKind,
+/**
+ * ID of the chat to send to.
+ */
+threadId: string,
+/**
+ * Show the items together as one set, as WeChat's option to show photos merged after
+ * sending does. Needs at least 3 items. False when omitted.
+ */
+asSet?: boolean,
+/**
+ * Reply to an earlier saved message in the same chat. Only the first item carries the reply
+ * reference, as in the official client.
+ */
+quote?: QuoteSendReference,
+/**
+ * The images and videos to send, 2 to 99, in the order they are sent.
+ */
+items: Array<MediaBatchItem>, };
+export type MediaBatchItem = {
+/**
+ * `image` or `video`.
+ */
+kind: MediaKind,
+/**
+ * ID of the uploaded source to send, as returned by the upload route.
+ */
+sourceId: string,
+/**
+ * ID of an uploaded JPEG to use as the standard-size copy of an image instead of generating
+ * one. Only valid for images.
+ */
+standardSourceId?: string,
+/**
+ * ID of an uploaded JPEG to use as the thumbnail instead of generating one.
+ */
+thumbnailSourceId?: string,
+/**
+ * Length of a video in seconds, from 1 to 3600. Optional, because the daemon measures the
+ * video itself.
+ */
+playSeconds?: number,
+/**
+ * How to send a video, `normal` by default or `original`. Only valid for videos.
+ */
+videoQuality?: VideoSendQuality,
+/**
+ * `original` includes a full-resolution original; `standard`, the default, offers only
+ * compressed standard and thumbnail copies. Only valid for images.
+ */
 imageQuality?: ImageSendQuality, };
+export type MediaBatchResult = {
+/**
+ * IDs of the messages sent so far, in item order.
+ */
+messageIds: Array<string>,
+/**
+ * The set the items are shown in, when the batch was sent with `asSet`. Null otherwise.
+ */
+mediaGroup: MediaBatchGroup | null,
+/**
+ * What happened to each item, in request order.
+ */
+items: Array<MediaBatchItemOutcome>, };
+export type MediaBatchGroup = {
+/**
+ * ID that every item of the set carries.
+ */
+id: string,
+/**
+ * Number of items in the set.
+ */
+count: number, };
+export type MediaBatchItemOutcome = {
+/**
+ * Position of the item in the request, from 0.
+ */
+index: number,
+/**
+ * `image` or `video`.
+ */
+kind: MediaKind,
+/**
+ * ID of the uploaded source the item sends.
+ */
+sourceId: string,
+/**
+ * ID of the item's own `send` job. Null until the item is queued.
+ */
+jobId: string | null,
+/**
+ * Where the item stands.
+ */
+state: MediaBatchItemState,
+/**
+ * WeChat's ID of the sent message once WeChat accepted it. Null until then.
+ */
+serverMessageId: string | null,
+/**
+ * ID of the sent message in the profile, once it is there. Null until then.
+ */
+messageId: string | null,
+/**
+ * Error code when the item failed, was cancelled or needs review. Null otherwise.
+ */
+reason: string | null,
+/**
+ * True when retrying the batch sends this item again.
+ */
+retryable: boolean, };
+export type MediaBatchItemState = "pending" | "sending" | "accepted" | "failed" | "cancelled" | "needs_review";
 export type MediaImagePreview = {
 /**
  * SHA-256 of the original image bytes this preview was made from.
@@ -4601,14 +4981,15 @@ id: string,
  */
 accountId: string,
 /**
- * `send`, `download`, `sticker_prepare`, `sticker_saved`, `sticker_pack`,
+ * `send`, `send_batch`, `download`, `sticker_prepare`, `sticker_saved`, `sticker_pack`,
  * `sticker_acquire` or `sticker_send`.
  */
 kind: string,
 /**
  * Where the job stands: `queued`, `running`, `available` (operation finished), `accepted`
- * (WeChat took the send), `needs_review` (the outcome is unknown, so check before sending
- * again), `cancelled`, `expired`, `unsupported` or `failed`.
+ * (WeChat took the send), `partial` (WeChat took some items of a `send_batch` but not all),
+ * `needs_review` (the outcome is unknown, so check before sending again), `cancelled`,
+ * `expired`, `unsupported` or `failed`.
  */
 state: string,
 /**
@@ -4659,7 +5040,7 @@ completedBytes: number,
 totalBytes: number | null,
 /**
  * Details of the outcome. Its fields depend on the job, and it is null until there is
- * something to report.
+ * something to report. A `send_batch` job reports a `MediaBatchResult`.
  */
 result: unknown,
 /**
@@ -5497,6 +5878,54 @@ remoteSync: MomentNoticeReadSyncState,
  * service reply, or null otherwise.
  */
 serviceCode: number | null, };
+export type MomentFeedIndicator = {
+/**
+ * Whether the latest observed friend post has not been marked read yet.
+ */
+hasUnread: boolean,
+/**
+ * Latest friend post ID observed in Moments sync, an unsigned 64-bit
+ * number written in decimal. Multiple posts between syncs coalesce to this
+ * latest ID.
+ */
+latestMomentId: string,
+/**
+ * Author's WeChat ID.
+ */
+author: string,
+/**
+ * Creation time of that latest post in Unix seconds.
+ */
+createdAt: bigint,
+/**
+ * Read-through cutoff in Unix seconds, or null when never marked read.
+ */
+lastReadAt: bigint | null, };
+export type MomentsStatus = {
+/**
+ * Latest friend-post feed indicator from `SnsTopItem_1`, or null when
+ * none has been observed yet.
+ */
+feed: MomentFeedIndicator | null,
+/**
+ * Number of unread interaction notices in `SnsMessage_tmp3`.
+ */
+unreadNoticeCount: number, };
+export type MomentFeedReadSyncState = "not_needed" | "not_supported";
+export type MomentFeedRead = {
+/**
+ * Whether the stored feed indicator changed from unread to read.
+ */
+cleared: boolean,
+/**
+ * Stored read-through cutoff in Unix seconds, or null when no feed
+ * indicator is stored.
+ */
+upTo: number | null,
+/**
+ * Whether other devices were notified.
+ */
+remoteSync: MomentFeedReadSyncState, };
 export type MomentCommentResult = {
 /**
  * The post's ID, written in decimal.
@@ -5541,6 +5970,14 @@ limit?: number,
  * Only unread notices.
  */
 unread?: boolean, };
+export type MomentFeedReadRequest = {
+/**
+ * Positive read-through cutoff in Unix seconds (`1..=2147483646`),
+ * clamped locally to the stored feed indicator's post timestamp so a fast
+ * client clock cannot hide later posts; omit to mark up to the latest
+ * observed friend post time.
+ */
+upTo?: number, };
 export type MomentCommentBody = {
 /**
  * Comment text.
@@ -5581,6 +6018,57 @@ createdAt: string,
  * When the operation last changed, as an RFC 3339 time.
  */
 updatedAt: string, };
+export type ArticleUnavailableReason = "authorization_invalid" | "destination_not_allowed" | "timeout" | "response_too_large" | "fetch_failed" | "redirect_not_allowed" | "too_many_redirects" | "http_status" | "body_missing" | "body_empty";
+export type ArticleMediaKind = "image" | "video" | "audio";
+export type ArticleMediaSourceKind = "direct" | "player" | "reference";
+export type ArticleMedia = {
+/**
+ * Whether this item is an image, video, or audio entry.
+ */
+kind: ArticleMediaKind,
+/**
+ * Whether `url` is a direct media resource, an embedded player, or absent (`reference`).
+ */
+sourceKind: ArticleMediaSourceKind,
+/**
+ * Normalized `http://` or `https://` media or player URL declared on the element.
+ * Omitted when the page gives only a media ID.
+ */
+url?: string,
+/**
+ * Declared image or media format (for example `gif`, `png`, `jpeg`, `webp`, `mp4`, `mp3`),
+ * when the element or its URL declares one.
+ */
+format?: string,
+/**
+ * Normalized `http://` or `https://` poster or cover image URL declared on the element.
+ */
+posterUrl?: string,
+/**
+ * Alternative text declared on an image (`alt`), if non-empty.
+ */
+alt?: string,
+/**
+ * Title or name declared on the media element, if non-empty.
+ */
+title?: string,
+/**
+ * Declared pixel width, when the element specifies a positive integer pixel width.
+ */
+width?: number,
+/**
+ * Declared pixel height, when the element specifies a positive integer pixel height.
+ */
+height?: number,
+/**
+ * Declared playback duration in whole seconds, when the element specifies one.
+ */
+durationSeconds?: number,
+/**
+ * Media identifier declared on the element (such as `voice_encode_fileid`, `vid`, `mid`,
+ * or `data-mpvid`), if any.
+ */
+mediaId?: string, };
 export type MessageArticle = {
 /**
  * The article's address as the message carries it.
@@ -5607,10 +6095,15 @@ publishedAt?: string,
 /**
  * The article body as Markdown: headings, paragraphs, emphasis, links, lists, quotes,
  * code blocks, simple tables and images by address. Scripts, styles and embedded
- * players are left out.
+ * players are left out; may be empty for a media-only article (see `media`).
  */
-markdown: string, };
-export type EventKind = "message.committed" | "message.updated" | "message.recalled" | "thread.updated" | "thread.read-state" | "group.updated" | "contact.updated" | "friend_request.updated" | "contacts.labels.updated" | "account.updated" | "account.connection" | "account.settings_updated" | "operation.updated" | "send.updated" | "job.updated" | "media.ready" | "favorites.sync" | "sticker-collections.changed" | "metadata.changed" | "moment_notice.committed" | "moment_notice.removed" | "moment_notice.read" | "account.push" | "projection.blocked" | "group.refresh_blocked";
+markdown: string,
+/**
+ * Visible media items declared in `#js_content` in document order: images, videos,
+ * embedded players and ID-only media references. Omitted when the article has none.
+ */
+media?: Array<ArticleMedia>, };
+export type EventKind = "message.committed" | "message.updated" | "message.recalled" | "thread.updated" | "thread.read-state" | "group.updated" | "contact.updated" | "friend_request.updated" | "contacts.labels.updated" | "account.updated" | "account.connection" | "account.settings_updated" | "operation.updated" | "send.updated" | "job.updated" | "media.ready" | "favorites.sync" | "sticker-collections.changed" | "metadata.changed" | "moment_notice.committed" | "moment_notice.removed" | "moment_notice.read" | "moment_feed.updated" | "moment_feed.read" | "account.push" | "projection.blocked" | "group.refresh_blocked";
 export type MessageDirection = "incoming" | "outgoing";
 export type MessageChange = "file_upload_completed" | "file_upload_removed" | "payment_status_changed" | "voice_note_finished" | "chat_history_expanded";
 export type ContactChangeSource = "remote_sync" | "openim";
@@ -5711,6 +6204,7 @@ detailsError: string | null, };
 export type StickerCollectionId = "saved" | "packs";
 export type MetadataKind = "contacts" | "group_catalog" | "contact_catalog" | "members" | "group_detail" | "avatar";
 export type MomentNoticeReadOrigin = "local" | "remote";
+export type MomentFeedReadOrigin = "local" | "remote";
 export type MessageCommittedEvent = {
 /**
  * Whether the message was received or sent.
@@ -6168,6 +6662,40 @@ upTo: number | null,
  * How many stored unread notices were marked read.
  */
 updated: number, };
+export type MomentFeedUpdatedEvent = {
+/**
+ * Latest friend post ID observed in Moments sync, an unsigned 64-bit
+ * number written in decimal.
+ */
+latestMomentId: string,
+/**
+ * Author's WeChat ID.
+ */
+author: string,
+/**
+ * Author's display name from the sync object, when given.
+ */
+authorName: string | null,
+/**
+ * Creation time of that latest post in Unix seconds.
+ */
+createdAt: bigint, };
+export type MomentFeedReadEvent = {
+/**
+ * Where the read came from: `local` or `remote`.
+ */
+origin: MomentFeedReadOrigin,
+/**
+ * Read-through cutoff in Unix seconds: for `local` reads, the value
+ * stored in `SnsTopItem_1` (or null when no feed indicator row is
+ * stored); for `remote` reads, the cutoff sent by the other device (or
+ * the outer status notification timestamp when `<arg>` carried none).
+ */
+upTo: number | null,
+/**
+ * Whether the stored feed indicator changed from unread to read.
+ */
+cleared: boolean, };
 /** The data of each documented event kind. */
 export type NativeEventDataMap = {
   "message.committed": MessageCommittedEvent;
@@ -6192,6 +6720,8 @@ export type NativeEventDataMap = {
   "moment_notice.committed": MomentNotice;
   "moment_notice.removed": MomentNoticeRemoved;
   "moment_notice.read": MomentNoticeReadEvent;
+  "moment_feed.updated": MomentFeedUpdatedEvent;
+  "moment_feed.read": MomentFeedReadEvent;
 };
 /** An event kind documented for consumers, with a typed payload. */
 export type NativeConsumerEventKind = keyof NativeEventDataMap;
@@ -6202,6 +6732,6 @@ export type NativeEventOf<K extends NativeConsumerEventKind> = Omit<NativeEvent,
 /** A `NativeEvent` of a kind this SDK knows, which narrows on `kind`. */
 export type NativeKnownEvent = { [K in NativeConsumerEventKind]: NativeEventOf<K> }[NativeConsumerEventKind] | (Omit<NativeEvent, "kind"> & { kind: NativeDiagnosticEventKind });
 /** Every consumer event kind. */
-export const NATIVE_CONSUMER_EVENT_KINDS = ["message.committed", "message.updated", "message.recalled", "thread.updated", "thread.read-state", "group.updated", "contact.updated", "friend_request.updated", "contacts.labels.updated", "account.updated", "account.connection", "account.settings_updated", "operation.updated", "send.updated", "job.updated", "media.ready", "favorites.sync", "sticker-collections.changed", "metadata.changed", "moment_notice.committed", "moment_notice.removed", "moment_notice.read"] as const;
+export const NATIVE_CONSUMER_EVENT_KINDS = ["message.committed", "message.updated", "message.recalled", "thread.updated", "thread.read-state", "group.updated", "contact.updated", "friend_request.updated", "contacts.labels.updated", "account.updated", "account.connection", "account.settings_updated", "operation.updated", "send.updated", "job.updated", "media.ready", "favorites.sync", "sticker-collections.changed", "metadata.changed", "moment_notice.committed", "moment_notice.removed", "moment_notice.read", "moment_feed.updated", "moment_feed.read"] as const;
 /** Every diagnostic event kind. */
 export const NATIVE_DIAGNOSTIC_EVENT_KINDS = ["account.push", "projection.blocked", "group.refresh_blocked"] as const;

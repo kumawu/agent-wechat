@@ -2,7 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Connection } from "./connection.ts";
 import { formatGroupQrExpiry, groupQrFilename, readableGroupQrError } from "./group-extras-helpers.ts";
 import { t } from "./i18n.ts";
+import { Spinner } from "./primitives/spinner.tsx";
 import { Icon } from "./ui.tsx";
+import { Dialog } from "./primitives/dialog.tsx";
+import { ModalHeader } from "./primitives/modal-header.tsx";
 import "./contact-requests.css";
 import "./group-settings.css";
 
@@ -86,16 +89,11 @@ export function GroupQrDialog({
 
   useEffect(() => {
     mountedRef.current = true;
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    dialog.showModal();
-    closeRef.current?.focus();
     return () => {
       mountedRef.current = false;
       abortRef.current?.abort();
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
       revokeObjectUrl();
-      if (dialog.open) dialog.close();
     };
   }, [revokeObjectUrl]);
 
@@ -138,27 +136,19 @@ export function GroupQrDialog({
   const isPng = !qr || qr.contentType.startsWith("image/png");
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="contact-request-dialog group-qr-dialog"
-      aria-label={t("groupSettings.groupQrCode")}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      onClose={close}
-    >
-      <div className="contact-request-heading group-qr-heading">
-        <h2>{t("groupSettings.groupQrCode")}</h2>
-        <button ref={closeRef} type="button" className="icon-btn" aria-label={t("groupSettings.closeGroupQr")} onClick={close}>
-          <Icon name="close" />
-        </button>
-      </div>
+    <Dialog ref={dialogRef} className="group-qr-dialog" size="md" label={t("groupSettings.groupQrCode")} initialFocusRef={closeRef} onClose={close}>
+      <ModalHeader
+        className="group-qr-heading"
+        title={t("groupSettings.groupQrCode")}
+        onClose={close}
+        closeLabel={t("groupSettings.closeGroupQr")}
+        closeButtonRef={closeRef}
+      />
 
       <div className="group-qr-content" aria-busy={loading}>
         {loading && !qr && (
           <div className="group-qr-loading" role="status" aria-live="polite">
-            <span className="group-qr-spinner" aria-hidden="true" />
+            <Spinner size="md" tone="accent" />
             <span>{t("groupSettings.loadingGroupQr")}</span>
           </div>
         )}
@@ -211,6 +201,6 @@ export function GroupQrDialog({
           </div>
         )}
       </div>
-    </dialog>
+    </Dialog>
   );
 }

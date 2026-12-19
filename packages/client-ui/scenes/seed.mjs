@@ -227,7 +227,42 @@ export function seeder(stack, { templates } = {}) {
      * upload notice for the file fixture, and `uploaded_file` then posts that file, which replaces
      * the chat's latest notice.
      */
-    media: (peer, kind, { sender } = {}) => stack.control({ op: "receive_media", account: ACCOUNT.id, peer, kind, sender }),
+    media: (peer, kind, { sender, replyTo, self = false } = {}) =>
+      stack.control({
+        op: "receive_media",
+        account: ACCOUNT.id,
+        peer,
+        kind,
+        sender,
+        ...(replyTo !== undefined ? { reply_to: replyTo } : {}),
+        ...(self ? { self_sent: true } : {}),
+      }),
+    /**
+     * Delivers a group of photos and/or videos sharing one `<groupinfo>` so the hub projects
+     * them together as a media set. Returns `{ group_id, server_ids }`.
+     */
+    mediaGroup: (peer, items, { sender, groupId, count, self = false, replyTo } = {}) =>
+      stack.control({
+        op: "receive_media_group",
+        account: ACCOUNT.id,
+        peer,
+        items: items.map((item) => (typeof item === "string" ? { kind: item } : item)),
+        ...(sender !== undefined ? { sender } : {}),
+        ...(groupId !== undefined ? { group_id: groupId } : {}),
+        ...(count !== undefined ? { count } : {}),
+        ...(self ? { self_sent: true } : {}),
+        ...(replyTo !== undefined ? { reply_to: replyTo } : {}),
+      }),
+    /** Delivers an incoming recall notice targeting `serverId`, optionally with custom text. */
+    recallMessage: (peer, serverId, { replacementText, sender } = {}) =>
+      stack.control({
+        op: "recall_message",
+        account: ACCOUNT.id,
+        peer,
+        server_id: serverId,
+        ...(replacementText !== undefined ? { replacement_text: replacementText } : {}),
+        ...(sender !== undefined ? { sender } : {}),
+      }),
     /** Creates a group and returns its conversation ID. */
     async createGroup(name, members) {
       const operation = await client.createGroup(ACCOUNT.id, { name, members }, key("group"));
@@ -366,6 +401,14 @@ export function seeder(stack, { templates } = {}) {
         `at least ${minimum} Moments notice(s) to sync`,
         async () => (await client.momentNotices(ACCOUNT.id, { limit: Math.max(minimum, 20) })).items,
         (items) => items.length >= minimum,
+      );
+    },
+    /** Waits until Moments sync has recorded `expectedMomentId` in `SnsTopItem_1`. */
+    async momentFeedSettled(expectedMomentId) {
+      return until(
+        `Moments feed indicator to reach ${expectedMomentId}`,
+        () => client.momentsStatus(ACCOUNT.id),
+        (status) => status.feed?.latestMomentId === expectedMomentId,
       );
     },
     /** Likes a Moments post as the signed-in account through the hub API. */

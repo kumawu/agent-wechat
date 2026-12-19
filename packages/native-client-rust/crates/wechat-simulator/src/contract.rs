@@ -147,6 +147,29 @@ pub enum Request {
         session: Session,
         room: String,
     },
+    OwnProfile {
+        session: Session,
+    },
+    OwnProfileOplog {
+        session: Session,
+        ops: Vec<wechat_protocol::own_profile::OwnProfileOplog>,
+    },
+    UploadOwnAvatar {
+        session: Session,
+        jpeg_bytes: Vec<u8>,
+    },
+    OwnQrCode {
+        session: Session,
+        style: wechat_protocol::own_profile::OwnQrCodeStyle,
+        reset: bool,
+    },
+    DownloadOwnCover {
+        session: Session,
+    },
+    UploadOwnCover {
+        session: Session,
+        cover_bytes: Vec<u8>,
+    },
     Room {
         session: Session,
         room: String,
@@ -161,6 +184,18 @@ pub enum Request {
     Favorites {
         session: Session,
         request: FavoritesRpc,
+    },
+    /// Sync synthetic 1:1 personal contact typing tickets (CGI 17849).
+    SyncTypingTickets {
+        session: Session,
+        synckey: u64,
+        scene: u32,
+    },
+    /// Send a synthetic typing or voice-recording status update (cmdId 636).
+    SendTyping {
+        session: Session,
+        receiver: String,
+        status: wechat_protocol::typing::TypingStatus,
     },
 }
 impl Request {
@@ -193,9 +228,17 @@ impl Request {
             Self::ContactMutation { .. } => "contact_mutation",
             Self::GroupDetail { .. } => "group_detail",
             Self::GroupQrCode { .. } => "group_qr_code",
+            Self::OwnProfile { .. } => "own_profile",
+            Self::OwnProfileOplog { .. } => "own_profile_oplog",
+            Self::UploadOwnAvatar { .. } => "upload_own_avatar",
+            Self::OwnQrCode { .. } => "own_qr_code",
+            Self::DownloadOwnCover { .. } => "download_own_cover",
+            Self::UploadOwnCover { .. } => "upload_own_cover",
             Self::Room { .. } => "room",
             Self::Moments { request, .. } => request.op(),
             Self::Favorites { request, .. } => request.op(),
+            Self::SyncTypingTickets { .. } => "sync_typing_tickets",
+            Self::SendTyping { .. } => "send_typing",
         }
     }
 }
@@ -571,6 +614,44 @@ pub enum Control {
         /// The contact sending into a group conversation, as for `Inbound`.
         #[serde(default)]
         sender: Option<String>,
+        /// Optional server ID of an earlier message this photo, voice, video or sticker replies to.
+        #[serde(default)]
+        reply_to: Option<String>,
+        /// Deliver as a phone-originated outgoing message from this account.
+        #[serde(default)]
+        self_sent: bool,
+    },
+    /// Deliver a group of photos and videos sharing one `<extcommoninfo><groupinfo>`
+    /// so the hub projects them together as one media set.
+    ReceiveMediaGroup {
+        account: String,
+        peer: String,
+        items: Vec<MediaGroupSeedItem>,
+        /// The contact sending into a group conversation, as for `Inbound`.
+        #[serde(default)]
+        sender: Option<String>,
+        /// Optional explicit group ID; defaults to a deterministic synthetic v4 UUID.
+        #[serde(default)]
+        group_id: Option<String>,
+        /// Optional `<count>` value; defaults to `items.len()`.
+        #[serde(default)]
+        count: Option<u32>,
+        #[serde(default)]
+        self_sent: bool,
+        /// Optional server ID of an earlier message the first item replies to.
+        #[serde(default)]
+        reply_to: Option<String>,
+    },
+    /// Deliver an incoming recall control (`<sysmsg type="revokemsg">`) targeting `server_id`.
+    RecallMessage {
+        account: String,
+        peer: String,
+        server_id: String,
+        #[serde(default)]
+        replacement_text: Option<String>,
+        /// The contact recalling in a group conversation, as for `Inbound`.
+        #[serde(default)]
+        sender: Option<String>,
     },
     /// Someone pats a member of a chat. It arrives as the type-10002 pat
     /// system message the service sends, with a group's `sender:` prefix.
@@ -651,6 +732,17 @@ pub enum Control {
         #[serde(default = "yes")]
         notify: bool,
     },
+    /// Another device of this account marked the Moments feed indicator read.
+    /// Delivered as incoming `AddMsg` type 51 (`StatusNotify` opcode 9,
+    /// `MomentsTimelineStatus`).
+    MomentFeedRead {
+        account: String,
+        /// Cutoff in Unix seconds (`<arg>`), or omitted/0 to use the message clock.
+        #[serde(default)]
+        up_to: Option<u32>,
+        #[serde(default = "yes")]
+        notify: bool,
+    },
     /// Seed realistic synthetic Favorites items (note, chat history, link,
     /// photo, file, location), tags and storage usage for an account. When
     /// `include_media` is true, also attaches downloadable synthetic CDN blobs
@@ -662,6 +754,17 @@ pub enum Control {
         #[serde(default)]
         include_media: bool,
     },
+}
+
+/// One photo or video item for [`Control::ReceiveMediaGroup`].
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MediaGroupSeedItem {
+    /// `"image"` or `"video"`.
+    pub kind: String,
+    /// Optional named synthetic illustration (`sunset`, `forest`, `coffee`, `bench`, `harbor`, `editorial`, `autumn`, `live`).
+    #[serde(default)]
+    pub art: Option<String>,
 }
 
 /// Optional place metadata for [`Control::MomentPost`].

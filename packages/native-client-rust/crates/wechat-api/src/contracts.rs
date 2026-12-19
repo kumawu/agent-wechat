@@ -57,7 +57,8 @@ pub struct NativeMessage {
     #[serde(default)]
     #[ts(optional)]
     pub app_message_type: Option<i32>,
-    /// The message this one replies to, when it is a quote reply. Null otherwise.
+    /// The message this one replies to: for a quote reply, and for a photo, voice note, video or
+    /// sticker sent as a reply when the original is found in the same chat. Null otherwise.
     #[serde(default)]
     #[ts(optional)]
     pub quote: Option<NativeQuoteReference>,
@@ -87,6 +88,11 @@ pub struct NativeMessage {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub recall: Option<NativeRecallInfo>,
+    /// The group of photos and videos this photo or video was sent in, which WeChat shows together
+    /// as one collage. Kept when the message is recalled. Omitted for other messages.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub media_group: Option<NativeMediaGroup>,
     /// `outgoing` when this account sent the message and `incoming` when someone else did. Null for
     /// system notices and when it cannot be determined.
     pub direction: Option<String>,
@@ -104,6 +110,21 @@ pub struct NativeMessage {
     #[ts(type = "unknown[]")]
     pub media: Vec<Value>,
 }
+/// A group of photos and videos sent together. Each one is its own message; messages of one group
+/// share its `id` and follow each other in the chat.
+#[derive(Serialize, Deserialize, TS, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NativeMediaGroup {
+    /// The ID every message of the group shares, as WeChat sent it.
+    pub id: String,
+    /// How many photos and videos the sender put in the group, or 0 when the message does not say.
+    /// Some of them may not have arrived, or may have been recalled.
+    pub count: u32,
+    /// WeChat's type for the group: 1 for photos and videos sent together, or 0 when the message
+    /// does not say.
+    #[serde(rename = "type")]
+    pub kind: u32,
+}
 /// Details of a recalled message.
 #[derive(Serialize, Deserialize, TS, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -120,8 +141,10 @@ pub struct NativeRecallInfo {
     #[ts(optional = nullable)]
     pub replacement_text: Option<String>,
 }
-/// The message a quote reply refers to. Its content comes only from the excerpt carried inside the
-/// reply, never from a saved copy of the original.
+/// The message a reply refers to. Any content comes only from the excerpt carried inside the reply,
+/// never from a saved copy of the original. A photo, voice note, video or sticker sent as a reply
+/// carries only the original's ID: its `type`, `senderId` and `direction` then come from the single
+/// original saved in the same chat with that ID, `state` is `missing`, and no content is given.
 #[derive(Serialize, Deserialize, TS, schemars::JsonSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeQuoteReference {
@@ -136,7 +159,8 @@ pub struct NativeQuoteReference {
     #[serde(default)]
     #[ts(optional)]
     pub state: Option<String>,
-    /// ID of the quoted message's sender, when the reply says who it was.
+    /// ID of the quoted message's sender: from the reply when it says who it was, or from the saved
+    /// original for a photo, voice note, video or sticker reply.
     #[serde(default)]
     #[ts(optional)]
     pub sender_id: Option<String>,
@@ -649,6 +673,10 @@ pub struct NativeStatus {
     pub version: NativeIdentity,
     /// Daemon state. It is `ready` while the daemon is serving requests.
     pub state: String,
+    /// Capabilities and identity of the bearer token authenticating this request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub auth: Option<crate::tokens::NativeAuthContext>,
 }
 /// Request to send a text message, optionally as a quote reply or with mentions.
 #[derive(Serialize, Deserialize, TS, schemars::JsonSchema)]
@@ -820,6 +848,12 @@ pub fn typescript() -> String {
         wechat_core::FavoriteChange::decl(),
         wechat_core::FavoriteNoteBlock::decl(),
         wechat_core::FavoriteNoteInput::decl(),
+        wechat_core::OwnProfileGender::decl(),
+        wechat_core::OwnProfileRegion::decl(),
+        wechat_core::OwnProfileCover::decl(),
+        wechat_core::OwnProfileView::decl(),
+        wechat_core::OwnProfilePatchInput::decl(),
+        wechat_core::OwnQrCodeStyle::decl(),
         wechat_core::FavoriteNoteChangeOutcome::decl(),
         wechat_core::FavoriteNoteChange::decl(),
         wechat_core::FavoriteTagAction::decl(),
@@ -887,6 +921,7 @@ pub fn typescript() -> String {
         wechat_core::GroupNoteEntry::decl(),
         wechat_core::MessageSummary::decl(),
         NativeRecallInfo::decl(),
+        NativeMediaGroup::decl(),
         NativeMessage::decl(),
         wechat_core::PeerCategory::decl(),
         wechat_core::PeerNamespace::decl(),
@@ -941,7 +976,14 @@ pub fn typescript() -> String {
         NativeStatus::decl(),
         wechat_store::AccountSettings::decl(),
         wechat_store::StorageUsage::decl(),
-        crate::TokenRequest::decl(),
+        wechat_store::TokenScope::decl(),
+        crate::tokens::NativeTokenKind::decl(),
+        crate::tokens::NativeAuthContext::decl(),
+        crate::tokens::TokenRequest::decl(),
+        crate::tokens::NativeAccessToken::decl(),
+        crate::tokens::NativeAccessTokenList::decl(),
+        crate::tokens::NativeIssuedAccessToken::decl(),
+        crate::tokens::NativeRevokedAccessToken::decl(),
         crate::moments::MomentsQuery::decl(),
         crate::moments::MomentQuery::decl(),
         crate::moments::MomentMediaQuery::decl(),
@@ -999,6 +1041,10 @@ pub fn typescript() -> String {
         NativeTransferPage::decl(),
         wechat_core::TransferDirection::decl(),
         NativeReadRequest::decl(),
+        wechat_core::TypingMode::decl(),
+        wechat_core::TypingSendRequest::decl(),
+        wechat_core::TypingDeliveryStatus::decl(),
+        wechat_core::TypingUpdate::decl(),
         NativeForgetRequest::decl(),
         NativeMediaWritebackRequest::decl(),
         NativeMediaJobRetryRequest::decl(),
@@ -1015,6 +1061,13 @@ pub fn typescript() -> String {
         wechat_core::media_types::MediaTransferRequest::decl(),
         wechat_core::media_types::FavoriteMediaTransferRequest::decl(),
         wechat_core::media_types::MediaSendRequest::decl(),
+        wechat_core::media_types::MediaBatchSendKind::decl(),
+        wechat_core::media_types::MediaBatchSendRequest::decl(),
+        wechat_core::media_types::MediaBatchItem::decl(),
+        wechat_core::media_types::MediaBatchResult::decl(),
+        wechat_core::media_types::MediaBatchGroup::decl(),
+        wechat_core::media_types::MediaBatchItemOutcome::decl(),
+        wechat_core::media_types::MediaBatchItemState::decl(),
         wechat_core::media_types::MediaImagePreview::decl(),
         wechat_core::media_types::MediaAsset::decl(),
         NativeMediaBatchRequest::decl(),
@@ -1205,9 +1258,8 @@ mod tests {
         assert!(generated.contains("unreadCount: number | null"));
         assert!(generated.contains("type NativePage<T>"));
         assert!(generated.contains("quote?: QuoteSendReference"));
-        assert!(
-            generated.contains("type QuoteSendReference = { messageId: string, serverId: string,")
-        );
+        assert!(generated
+            .contains("type QuoteSendReference = { messageId?: string, serverId?: string,"));
     }
     #[test]
     fn text_mentions_contract_has_optional_fields_without_accepting_raw_source() {
@@ -1237,23 +1289,35 @@ mod tests {
         assert!(generated.contains("all?: boolean"));
     }
     #[test]
-    fn text_send_contract_preserves_both_quote_ids_and_rejects_untrusted_content() {
-        let request = serde_json::json!({"threadId":"peer","text":"Reply","quote":{"messageId":"opaque/source","serverId":"18446744073709551615"}});
-        let parsed: NativeTextSendRequest = serde_json::from_value(request.clone()).unwrap();
-        assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+    fn text_send_contract_accepts_either_or_both_quote_ids_and_rejects_untrusted_content() {
+        for quote in [
+            serde_json::json!({"messageId":"opaque/source","serverId":"18446744073709551615"}),
+            serde_json::json!({"messageId":"opaque/source"}),
+            serde_json::json!({"serverId":"18446744073709551615"}),
+        ] {
+            let request = serde_json::json!({"threadId":"peer","text":"Reply","quote":quote});
+            let parsed: NativeTextSendRequest = serde_json::from_value(request.clone()).unwrap();
+            assert_eq!(serde_json::to_value(parsed).unwrap(), request);
+        }
         let plain = serde_json::json!({"threadId":"peer","text":"Reply"});
         let parsed: NativeTextSendRequest = serde_json::from_value(plain.clone()).unwrap();
         assert_eq!(serde_json::to_value(parsed).unwrap(), plain);
         for quote in [
-            serde_json::json!({"messageId":"source"}),
-            serde_json::json!({"serverId":"42"}),
             serde_json::json!({"messageId":"source","serverId":9007199254740993u64}),
+            serde_json::json!({"messageId":42}),
+            serde_json::json!({"serverId":42}),
             serde_json::json!({"messageId":"source","serverId":"42","content":"caller text"}),
+            serde_json::json!({"serverId":"42","content":"caller text"}),
         ] {
-            let mut invalid = request.clone();
-            invalid["quote"] = quote;
+            let invalid = serde_json::json!({"threadId":"peer","text":"Reply","quote":quote});
             assert!(serde_json::from_value::<NativeTextSendRequest>(invalid).is_err());
         }
+        let schema =
+            serde_json::to_value(schemars::schema_for!(wechat_core::QuoteSendReference)).unwrap();
+        assert_eq!(schema["additionalProperties"], false);
+        assert!(schema.get("required").is_none());
+        assert!(schema["properties"]["messageId"].is_object());
+        assert!(schema["properties"]["serverId"].is_object());
     }
 }
 

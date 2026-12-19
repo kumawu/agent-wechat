@@ -74,8 +74,7 @@ body {
   color: var(--outgoing-ink);
   border-color: transparent;
 }
-.count,
-.switch.on {
+.count {
   background: var(--accent);
 }
 .header-actions .active {
@@ -133,7 +132,7 @@ body {
 .chat-time {
   color: #82848a;
 }
-.icon-btn:hover {
+.icon-btn:hover:where(:not(:disabled)) {
   color: var(--ink);
   background: #ededeb;
 }
@@ -268,11 +267,6 @@ body {
 .project-links svg {
   height: 12px;
   width: 12px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.4;
-  stroke-linecap: round;
-  stroke-linejoin: round;
   color: #858783;
 }
 .illustration-viewport {
@@ -309,6 +303,27 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 12px;
+}
+.onboarding-settings-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+.onboarding-settings-btn:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--accent);
+}
+.onboarding-settings-btn > .icon {
+  width: 14px;
+  height: 14px;
 }
 .demo-tag {
   display: flex;
@@ -629,19 +644,6 @@ body {
   height: 15px;
   margin-top: 2px;
 }
-.spinner {
-  width: 14px;
-  height: 14px;
-  border: 2px solid #ffffff50;
-  border-top-color: #fff;
-  border-radius: 50%;
-  animation: spin 0.8s linear infinite;
-}
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
 .login-accounts {
   display: flex;
   flex-direction: column;
@@ -898,7 +900,7 @@ body {
   color: var(--accent-ink);
 }
 .dark .chat-row:hover,
-.dark .icon-btn:hover {
+.dark .icon-btn:hover:where(:not(:disabled)) {
   background: #3a3c38;
   color: var(--ink);
 }

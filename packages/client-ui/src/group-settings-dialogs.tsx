@@ -15,7 +15,8 @@ import {
 } from "./group-extras-helpers.ts";
 import { formatLocale, richText, t } from "./i18n.ts";
 import { readableError } from "./session.ts";
-import { Icon } from "./ui.tsx";
+import { Dialog } from "./primitives/dialog.tsx";
+import { ModalHeader } from "./primitives/modal-header.tsx";
 import "./contact-requests.css";
 import "./group-settings.css";
 
@@ -178,7 +179,6 @@ export function GroupRemarkDialog({
   onSaved: () => Promise<void>;
   close: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const inputId = useId();
@@ -187,13 +187,8 @@ export function GroupRemarkDialog({
   const [error, setError] = useState("");
 
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    dialog.showModal();
-    inputRef.current?.focus();
     return () => {
       abortRef.current?.abort();
-      if (dialog.open) dialog.close();
     };
   }, []);
 
@@ -226,22 +221,16 @@ export function GroupRemarkDialog({
   }
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="contact-request-dialog group-extras-dialog"
-      aria-label={t("groupSettings.groupRemark")}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) close();
-      }}
+    <Dialog
+      className="group-extras-dialog"
+      size="md"
+      label={t("groupSettings.groupRemark")}
+      initialFocusRef={inputRef}
+      closeDisabled={busy}
+      closeOnBackdrop={false}
       onClose={close}
     >
-      <div className="contact-request-heading">
-        <h2>{t("groupSettings.groupRemark")}</h2>
-        <button type="button" className="icon-btn" disabled={busy} aria-label={t("groupSettings.closeGroupSettings")} onClick={close}>
-          <Icon name="close" />
-        </button>
-      </div>
+      <ModalHeader title={t("groupSettings.groupRemark")} onClose={close} closeLabel={t("groupSettings.closeGroupSettings")} closeDisabled={busy} />
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -293,7 +282,7 @@ export function GroupRemarkDialog({
         </div>
       </form>
       {connection.simulator && <p className="field-help group-dialog-sim-note">{t("groupSettings.simulatorAccountNoRealWechat")}</p>}
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -316,20 +305,9 @@ export function GroupAnnouncementDialog({
   canPublish: boolean;
   close: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const operation = useSyncExternalStore(model.subscribe, model.snapshot);
   const [draft, setDraft] = useState(initialText);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    dialog.showModal();
-    textareaRef.current?.focus();
-    return () => {
-      if (dialog.open) dialog.close();
-    };
-  }, []);
 
   const validation = validateGroupAnnouncement(draft);
   const unchanged = validation.normalized === normalizeGroupAnnouncement(initialText);
@@ -342,22 +320,15 @@ export function GroupAnnouncementDialog({
   }
 
   return (
-    <dialog
-      ref={dialogRef}
+    <Dialog
       className="contact-request-dialog group-extras-dialog group-announcement-dialog"
-      aria-label={t("groupSettings.groupAnnouncement")}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
+      size="md"
+      label={t("groupSettings.groupAnnouncement")}
+      initialFocusRef={textareaRef}
+      closeOnBackdrop={false}
       onClose={close}
     >
-      <div className="contact-request-heading">
-        <h2>{t("groupSettings.groupAnnouncement")}</h2>
-        <button type="button" className="icon-btn" aria-label={t("groupSettings.closeGroupSettings")} onClick={close}>
-          <Icon name="close" />
-        </button>
-      </div>
+      <ModalHeader title={t("groupSettings.groupAnnouncement")} onClose={close} closeLabel={t("groupSettings.closeGroupSettings")} />
       {showReceipt ? (
         <>
           <GroupResult model={model} />
@@ -412,7 +383,7 @@ export function GroupAnnouncementDialog({
         </form>
       )}
       {connection.simulator && <p className="field-help group-dialog-sim-note">{t("groupSettings.simulatorAccountNoRealWechat")}</p>}
-    </dialog>
+    </Dialog>
   );
 }
 
@@ -446,23 +417,12 @@ export function GroupEditDialog({
   refreshing: boolean;
   close: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const operation = useSyncExternalStore(model.subscribe, model.snapshot);
   const sharedName = group?.name === undefined ? (group?.displayName === groupId ? null : group?.displayName) : group.name;
   const [draft, setDraft] = useState(mode === "rename" ? sharedName || "" : mode === "my_name" ? group?.myDisplayName || "" : "");
   const [query, setQuery] = useState("");
   const [selected, setSelected] = useState<string[]>([]);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
-    dialog.showModal();
-    inputRef.current?.focus();
-    return () => {
-      dialog.close();
-    };
-  }, []);
 
   async function submit() {
     if (mode === "result" || mode === "create" || mode === "pin" || mode === "fold" || mode === "set_announcement") return;
@@ -494,22 +454,19 @@ export function GroupEditDialog({
   const showReceipt = !!operation.receipt && !isThreadPreferenceAction(operation.receipt.input.action);
 
   return (
-    <dialog
-      ref={dialogRef}
-      className="contact-request-dialog modal group-edit"
-      aria-label={mode === "result" ? t("groupSettings.groupChangeResult") : groupLabel(mode)}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
+    <Dialog
+      className="modal group-edit"
+      size="md"
+      label={mode === "result" ? t("groupSettings.groupChangeResult") : groupLabel(mode)}
+      initialFocusRef={inputRef}
+      closeOnBackdrop={false}
       onClose={close}
     >
-      <div className="modal-head">
-        <h2>{mode === "result" ? t("groupSettings.groupChangeResult") : groupLabel(mode)}</h2>
-        <button type="button" className="icon-btn" aria-label={t("groupSettings.closeGroupSettings")} onClick={close}>
-          <Icon name="close" />
-        </button>
-      </div>
+      <ModalHeader
+        title={mode === "result" ? t("groupSettings.groupChangeResult") : groupLabel(mode)}
+        onClose={close}
+        closeLabel={t("groupSettings.closeGroupSettings")}
+      />
       {showReceipt ? (
         <>
           <GroupResult model={model} />
@@ -604,6 +561,6 @@ export function GroupEditDialog({
         </form>
       )}
       {connection.simulator && <p className="field-help">{t("groupSettings.simulatorAccountNoRealWechat")}</p>}
-    </dialog>
+    </Dialog>
   );
 }

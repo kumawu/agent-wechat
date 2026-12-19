@@ -386,84 +386,40 @@ pub fn file_send_request_with_reservation(
     fields.extend([p::uint(9, 0), p::uint(10, 0), p::uint(11, 2)]);
     p::message(&fields)
 }
-/// Build a submission for the uploaded image copies, including an original when present.
-pub fn image_send_request(
-    state: &AccountState,
-    destination: &str,
-    client_id: &str,
-    image: &UploadedImage,
-) -> Result<Vec<u8>> {
-    clean(destination, 512)?;
-    clean(client_id, 4096)?;
-    if let Some(original) = &image.original {
-        descriptor(original, MediaQuality::Original)?;
-        ensure!(
-            original.descriptor.aes_key == image.standard.descriptor.aes_key,
-            "Image main variants require one shared key"
-        );
-    }
-    descriptor(&image.standard, MediaQuality::Standard)?;
-    descriptor(&image.thumbnail, MediaQuality::Thumbnail)?;
-    let main = image.original.as_ref().unwrap_or(&image.standard);
-    let original_id = image
-        .original
-        .as_ref()
-        .map(|v| v.descriptor.file_id.as_bytes())
-        .unwrap_or(&[]);
-    let original_bytes = image
-        .original
-        .as_ref()
-        .map(|v| v.plaintext_bytes)
-        .unwrap_or(0);
-    let thumbnail = &image.thumbnail;
-    let width = thumbnail
-        .width
-        .ok_or_else(|| anyhow::anyhow!("Missing thumbnail width"))?;
-    let height = thumbnail
-        .height
-        .ok_or_else(|| anyhow::anyhow!("Missing thumbnail height"))?;
-    ensure!(
-        width > 0 && width <= 8192 && height > 0 && height <= 8192,
-        "Invalid thumbnail dimensions"
-    );
-    let sk = |s: &[u8]| p::bytes(1, s);
-    p::message(&[
-        p::bytes(1, &base_request(&state.device, state.uin, 0)?),
-        p::bytes(2, &sk(client_id.as_bytes())),
-        p::bytes(3, &sk(state.own_username.as_bytes())),
-        p::bytes(4, &sk(destination.as_bytes())),
-        p::uint(5, thumbnail.plaintext_bytes as u64),
-        p::uint(6, 0),
-        p::uint(7, thumbnail.plaintext_bytes as u64),
-        p::bytes(8, &p::buffer(&[])),
-        p::uint(9, 3),
-        p::uint(11, u64::from(image.original.is_some())),
-        p::int32(12, 2),
-        p::int32(13, 0),
-        p::bytes(15, original_id),
-        p::bytes(16, image.standard.descriptor.file_id.as_bytes()),
-        p::bytes(17, hex::encode(&main.descriptor.aes_key).as_bytes()),
-        p::int32(18, 1),
-        p::int32(19, original_bytes as i32),
-        p::int32(20, image.standard.plaintext_bytes as i32),
-        p::bytes(21, thumbnail.descriptor.file_id.as_bytes()),
-        p::int32(22, thumbnail.plaintext_bytes as i32),
-        p::int32(23, height as i32),
-        p::int32(24, width as i32),
-        p::bytes(25, hex::encode(&thumbnail.descriptor.aes_key).as_bytes()),
-        p::bytes(27, hex32(&main.md5)?.as_bytes()),
-        p::uint(28, 0),
-        p::uint(30, 0),
-        p::uint(36, 0),
-        p::uint(41, 0),
-    ])
-}
+#[path = "image_request.rs"]
+mod images;
+pub(crate) use images::image_request;
+pub use images::image_send_request;
+#[path = "media_group.rs"]
+mod group;
+pub use group::MediaGroup;
+#[path = "media_quote.rs"]
+mod quote;
+pub use quote::{MediaQuote, MediaSendOptions};
+
 pub fn video_send_request(
     state: &AccountState,
     destination: &str,
     client_id: &str,
     video: &UploadedVideo,
     play_seconds: u32,
+) -> Result<Vec<u8>> {
+    video_request(
+        state,
+        destination,
+        client_id,
+        video,
+        play_seconds,
+        &MediaSendOptions::new(),
+    )
+}
+pub(crate) fn video_request(
+    state: &AccountState,
+    destination: &str,
+    client_id: &str,
+    video: &UploadedVideo,
+    play_seconds: u32,
+    options: &MediaSendOptions,
 ) -> Result<Vec<u8>> {
     clean(destination, 512)?;
     clean(client_id, 1024)?;
@@ -525,170 +481,15 @@ pub fn video_send_request(
             p::uint(51, u64::from(original.plaintext_bytes)),
         ]);
     }
+    if let Some(field) = options.request_field(58) {
+        // CGI 149 field 58 carries <extcommoninfo> in Linux 4.1.13.26 and Android 8.0.80.
+        fields.push(field);
+    }
     p::message(&fields)
 }
-/// Encoded SILK bytes carried by one `uploadvoice` request. A short-link
-/// request travels in one MMTLS record of at most 65,519 plaintext bytes,
-/// including the route, packet header and envelope, so a 60-second note (about
-/// 126-131 KB from the bundled 16 kbit/s profile) cannot use one request. 32 KiB
-/// matches the `downloadvoice` range size and leaves room for that overhead.
-pub const VOICE_UPLOAD_CHUNK_BYTES: usize = 32 * 1024;
-
-/// One voice note submitted through `uploadvoice`. A note of at most
-/// [`VOICE_UPLOAD_CHUNK_BYTES`] uses a single request with the end flag set.
-/// A larger note is sent as consecutive byte ranges (offset/length) under the
-/// same client message ID; only the last range sets the end flag, and later
-/// ranges carry a server message ID returned for an earlier range. Each range
-/// is submitted once: an error after any submission is an uncertain outcome.
-pub struct VoiceUpload<'a> {
-    destination: &'a str,
-    client_id: &'a str,
-    created_at: u32,
-    duration_ms: u32,
-    encoded: &'a [u8],
-    offset: usize,
-    server_msg_id: Option<u32>,
-    new_msg_id: Option<u64>,
-}
-impl<'a> VoiceUpload<'a> {
-    pub fn new(
-        destination: &'a str,
-        client_id: &'a str,
-        created_at: u32,
-        duration_ms: u32,
-        encoded: &'a [u8],
-    ) -> Result<Self> {
-        clean(destination, 512)?;
-        let client = clean(client_id, 128)?;
-        ensure!(
-            client.len() >= 16
-                && client
-                    .iter()
-                    .all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-'),
-            "Invalid voice client ID"
-        );
-        ensure!(
-            created_at > 0
-                && (1..=silk::MAX_NOTE_MS).contains(&duration_ms)
-                && encoded.len() >= 12
-                && encoded.len() <= silk::MAX_NOTE_BYTES
-                && encoded[0] == 2
-                && encoded[1..10] == *b"#!SILK_V3",
-            "Unsupported bounded SILK voice profile"
-        );
-        Ok(Self {
-            destination,
-            client_id,
-            created_at,
-            duration_ms,
-            encoded,
-            offset: 0,
-            server_msg_id: None,
-            new_msg_id: None,
-        })
-    }
-    fn range(&self) -> std::ops::Range<usize> {
-        self.offset..(self.offset + VOICE_UPLOAD_CHUNK_BYTES).min(self.encoded.len())
-    }
-    /// Number of requests needed for the whole note.
-    pub fn request_count(&self) -> usize {
-        self.encoded.len().div_ceil(VOICE_UPLOAD_CHUNK_BYTES)
-    }
-    /// Whether the next request carries the last range and the end flag.
-    pub fn is_final(&self) -> bool {
-        self.range().end == self.encoded.len()
-    }
-    /// Build the request for the next unsent range.
-    pub fn request(&self, state: &AccountState) -> Result<Vec<u8>> {
-        let range = self.range();
-        let chunk = &self.encoded[range.clone()];
-        let client = self.client_id.as_bytes();
-        let mut parts = vec![
-            p::bytes(1, state.own_username.as_bytes()),
-            p::bytes(2, self.destination.as_bytes()),
-            p::uint(3, range.start as u64),
-            p::uint(4, chunk.len() as u64),
-            p::bytes(5, client),
-        ];
-        if let Some(id) = self.server_msg_id {
-            parts.push(p::uint(6, id.into()));
-        }
-        parts.extend([
-            p::uint(7, self.duration_ms.into()),
-            p::bytes(8, &p::buffer(chunk)),
-            p::uint(9, self.is_final().into()),
-            p::bytes(10, &base_request(&state.device, state.uin, 0)?),
-            p::uint(11, 0),
-            p::uint(13, 4),
-            p::uint(15, 0),
-            p::uint(16, 0),
-            p::uint(17, self.created_at.into()),
-        ]);
-        // Only the first range carries this buffer; field 5 identifies every range.
-        if range.start == 0 {
-            parts.push(p::bytes(18, &p::buffer(client)));
-        }
-        parts.push(p::bytes(21, &[]));
-        p::message(&parts)
-    }
-    /// Apply the reply for the request built last. Returns the note's result
-    /// after the final range, or `None` when the next range must be sent. A
-    /// rejection after an earlier range was accepted needs review, because the
-    /// server already holds part of the note under this client message ID.
-    pub fn accept_reply(&mut self, input: &[u8]) -> Result<Option<MediaSendResult>> {
-        let continued = self.offset > 0;
-        if self.is_final() {
-            let mut result = decode_voice_send(input, self.client_id)?;
-            let changed = self.new_msg_id.is_some_and(|known| {
-                result.server_message_id.as_deref() != Some(known.to_string().as_str())
-            });
-            if (continued && result.status == SendStatus::Rejected) || changed {
-                result.status = SendStatus::NeedsReview;
-            }
-            return Ok(Some(result));
-        }
-        let (f, code) = voice_reply(input)?;
-        if code != 0 {
-            let mut result = rejected(code);
-            if continued {
-                result.status = SendStatus::NeedsReview;
-            }
-            return Ok(Some(result));
-        }
-        let scalar = |n| -> Result<Option<u64>> {
-            Ok(match p::optional(&f, n)? {
-                Some(p::Value::Varint(v)) => Some(*v),
-                _ => None,
-            })
-        };
-        for n in [3, 4, 5, 7, 8, 9] {
-            if let Some(v) = scalar(n)? {
-                u32::try_from(v)?;
-            }
-        }
-        ensure!(
-            scalar(9)?.unwrap_or(0) == 0,
-            "Voice upload ended before its last range"
-        );
-        if let Some(id) = scalar(7)?.filter(|id| *id != 0) {
-            let id = u32::try_from(id)?;
-            ensure!(
-                self.server_msg_id.is_none_or(|known| known == id),
-                "Voice upload message ID changed"
-            );
-            self.server_msg_id = Some(id);
-        }
-        if let Some(id) = scalar(12)?.filter(|id| *id != 0) {
-            ensure!(
-                self.new_msg_id.is_none_or(|known| known == id),
-                "Voice upload message ID changed"
-            );
-            self.new_msg_id = Some(id);
-        }
-        self.offset = self.range().end;
-        Ok(None)
-    }
-}
+#[path = "voice_upload.rs"]
+mod voice_upload;
+pub use voice_upload::{VoiceUpload, VOICE_UPLOAD_CHUNK_BYTES};
 #[derive(Clone, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SendStatus {
@@ -1223,6 +1024,28 @@ mod tests {
         assert_eq!(p::data(&fields, 49).unwrap(), b"raw-object");
         assert_eq!(p::data(&fields, 50).unwrap(), "03".repeat(16).as_bytes());
         assert_eq!(p::scalar(&fields, 51).unwrap(), 536_870_912);
+        // A set's element follows the original-video fields as field 58, wire type 2: tag
+        // (58 << 3) | 2 = 466 is varint D2 03, and the 175-byte element's length is AF 01.
+        let id = uuid::Uuid::parse_str("0f8e5d2a-6b1c-4d3e-9f40-1a2b3c4d5e6f").unwrap();
+        let group = MediaGroup::new(id, 99)
+            .unwrap()
+            .with_media_expire_at(1_797_292_800);
+        let grouped = video_request(
+            &synthetic_state(),
+            "filehelper",
+            "client",
+            &video,
+            4,
+            &MediaSendOptions::new().with_group(group),
+        )
+        .unwrap();
+        let element = b"<extcommoninfo><groupinfo><type>1</type>\
+            <id>0f8e5d2a-6b1c-4d3e-9f40-1a2b3c4d5e6f</id><count>99</count></groupinfo>\
+            <media_expire_at>1797292800</media_expire_at></extcommoninfo>";
+        assert_eq!(
+            grouped,
+            [&request[..], &[0xd2, 0x03, 0xaf, 0x01], element].concat()
+        );
         let xml = local_video_xml(&video, 4).unwrap();
         for expected in [
             "cdnvideourl=\"normal-object\"",
@@ -1288,6 +1111,27 @@ mod tests {
         let fields = p::decode(&raw).unwrap();
         assert_eq!(p::scalar(&fields, 11).unwrap(), 0);
         assert_eq!(p::data(&fields, 15).unwrap(), b"");
+        assert!(p::data(&fields, 56).is_err());
+        // A set's element follows the request's last field as field 56, wire type 2. The tag and
+        // length bytes are written out by hand: (56 << 3) | 2 = 450 is varint C2 03 and the
+        // 129-byte element's length is varint 81 01.
+        let id = uuid::Uuid::parse_str("0f8e5d2a-6b1c-4d3e-9f40-1a2b3c4d5e6f").unwrap();
+        let group = MediaGroup::new(id, 3).unwrap();
+        let grouped = image_request(
+            &synthetic_state(),
+            "filehelper",
+            "client",
+            &image,
+            &MediaSendOptions::new().with_group(group),
+        )
+        .unwrap();
+        let element = b"<extcommoninfo><groupinfo><type>1</type>\
+            <id>0f8e5d2a-6b1c-4d3e-9f40-1a2b3c4d5e6f</id><count>3</count></groupinfo>\
+            </extcommoninfo>";
+        assert_eq!(
+            grouped,
+            [&raw[..], &[0xc2, 0x03, 0x81, 0x01], element].concat()
+        );
         assert_eq!(p::scalar(&fields, 19).unwrap(), 0);
         assert_eq!(p::data(&fields, 16).unwrap(), b"standard-copy");
         assert_eq!(p::scalar(&fields, 20).unwrap(), 60);
@@ -1603,7 +1447,9 @@ mod tests {
         let destination = "d".repeat(512);
         let client = "c".repeat(128);
         let note = synthetic_note(silk::MAX_NOTE_BYTES);
-        let upload = VoiceUpload::new(&destination, &client, u32::MAX, 60_000, &note).unwrap();
+        let upload = VoiceUpload::new(&destination, &client, u32::MAX, 60_000, &note)
+            .unwrap()
+            .with_quote(MediaQuote::new(u64::MAX, i32::MAX as u32).unwrap());
         let request = upload.request(&state).unwrap();
         let path = b"/cgi-bin/micromsg-bin/uploadvoice";
         for keys in [vec![], vec![2; 24]] {

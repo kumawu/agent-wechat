@@ -16,6 +16,18 @@ import type {
   TransferActionResult,
   TextMentions,
 } from "./native.generated.js";
+function isValidQuoteSendReference(quote: unknown): quote is QuoteSendReference {
+  if (!quote || typeof quote !== "object" || Array.isArray(quote)) return false;
+  const ref = quote as Record<string, unknown>;
+  if (Object.keys(ref).some((key) => key !== "messageId" && key !== "serverId")) return false;
+  const hasMessageId = ref.messageId !== undefined;
+  const hasServerId = ref.serverId !== undefined;
+  if (!hasMessageId && !hasServerId) return false;
+  if (hasMessageId && (typeof ref.messageId !== "string" || !ref.messageId || ref.messageId.length > 8192)) return false;
+  if (hasServerId && (typeof ref.serverId !== "string" || !/^[1-9]\d{0,19}$/.test(ref.serverId) || BigInt(ref.serverId) > 18446744073709551615n)) return false;
+  return true;
+}
+
 export type NativeTextSendOptions = { quote?: QuoteSendReference; mentions?: TextMentions };
 export type NativeTextMentionOptions = NativeTextSendOptions & { mentions: TextMentions };
 import type {
@@ -26,6 +38,7 @@ import type {
   LoginRequest,
   MediaAsset,
   NativeMediaAssets,
+  MediaBatchSendRequest,
   MediaJob,
   MediaSendRequest,
   MediaTransferRequest,
@@ -59,10 +72,11 @@ export type * from "./native.generated.js";
 export { NATIVE_MAX_SOURCE_BYTES, NATIVE_MAX_ORDINARY_SOURCE_BYTES, NATIVE_MAX_VIDEO_SOURCE_BYTES } from "./native.generated.ts";
 import { NATIVE_MAX_SOURCE_BYTES } from "./native.generated.ts";
 import { decimal, id, listQuery, NativeApiError } from "./native-transport.ts";
-import { NativeSocialMethods } from "./native-social.ts";
+import { NativeProfileMethods } from "./native-profile.ts";
 export { NativeApiError, validateNativeBaseUrl } from "./native-transport.ts";
 export type { NativeClientOptions, NativeListOptions } from "./native-transport.ts";
 export type { NativeBinaryContent, NativeImageQuality } from "./native-images.ts";
+export type { NativeOwnImage, NativeOwnQrCode } from "./native-profile.ts";
 /** Contact lists default to confirmed saved friends; all includes other cached people. */
 export type NativeContactListOptions = NativeListOptions & { relation?: "friend" | "non_contact" | "unknown" | "all"; blocked?: boolean };
 /** Chat lists can keep only folded chats (in "Minimized Groups") or only the others. */
@@ -102,7 +116,7 @@ export type NativeDownloadContentStream = {
   contentLength: number | null;
   status: number;
 };
-export class NativeWeChatClient extends NativeSocialMethods {
+export class NativeWeChatClient extends NativeProfileMethods {
   private mediaBatchSupported = true;
   calls(
     accountId: string,
@@ -570,20 +584,7 @@ export class NativeWeChatClient extends NativeSocialMethods {
         if (covered.size !== recipients) throw new Error("Invalid text mentions");
       }
     }
-    if (
-      quote !== undefined &&
-      (!quote ||
-        typeof quote !== "object" ||
-        Array.isArray(quote) ||
-        Object.keys(quote).some((key) => key !== "messageId" && key !== "serverId") ||
-        typeof quote.messageId !== "string" ||
-        !quote.messageId ||
-        quote.messageId.length > 8192 ||
-        typeof quote.serverId !== "string" ||
-        !/^[1-9]\d{0,19}$/.test(quote.serverId) ||
-        BigInt(quote.serverId) > 18446744073709551615n)
-    )
-      throw new Error("Invalid quote message identity");
+    if (quote !== undefined && !isValidQuoteSendReference(quote)) throw new Error("Invalid quote message identity");
     const input =
       quote === undefined && mentions === undefined
         ? { threadId, text }
@@ -876,6 +877,17 @@ export class NativeWeChatClient extends NativeSocialMethods {
     return this.stickerSubmission(accountId, "sends", "POST", input, key, undefined, signal);
   }
   sendMedia(accountId: string, input: MediaSendRequest, key: string): Promise<MediaJob> {
+    return this.sendMediaJob(accountId, input, key);
+  }
+  /**
+   * Send 2 to 99 uploaded images and videos to one chat, one after another, as a `send_batch` job. With `asSet`
+   * (at least 3 items) WeChat shows them together as one set. The job ends `partial` when some items failed;
+   * retrying it sends again only the items that can be retried. Reuse the key after timeouts.
+   */
+  sendMediaBatch(accountId: string, input: Omit<MediaBatchSendRequest, "kind">, key: string): Promise<MediaJob> {
+    return this.sendMediaJob(accountId, { ...input, kind: "media_batch" }, key);
+  }
+  private sendMediaJob(accountId: string, input: MediaSendRequest | MediaBatchSendRequest, key: string): Promise<MediaJob> {
     if (!key || /[\r\n]/.test(key)) throw new Error("An idempotency key is required");
     return this.request(`v1/accounts/${id(accountId)}/sends`, { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify(input) });
   }

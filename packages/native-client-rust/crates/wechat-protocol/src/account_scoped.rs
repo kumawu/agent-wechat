@@ -428,6 +428,22 @@ impl AsyncAccountRequest {
         /// Fetch one joined group's invite QR code as raw reply bytes.
         group_qr_code_raw(group: &str) -> Vec<u8>);
     scoped!(
+        /// Fetch the logged-in account's own profile (`getprofile`, CGI 302) as raw reply bytes.
+        own_profile_raw() -> Vec<u8>);
+    scoped!(
+        /// Submit one or more self-profile oplog mutations (`oplog`, CGI 681) as raw reply bytes.
+        own_profile_oplog_raw(ops: &[crate::own_profile::OwnProfileOplog]) -> Vec<u8>);
+    scoped!(
+        /// Upload a JPEG or PNG own-account profile avatar (`uploadhdheadimg`, CGI 157).
+        upload_own_avatar(jpeg_bytes: &[u8]) -> crate::own_profile::UploadedAvatar);
+    scoped!(
+        /// Fetch or reset the logged-in account's personal QR code (`getqrcode`, CGI 168) as raw reply bytes.
+        own_qr_code_raw(
+            style: crate::own_profile::OwnQrCodeStyle,
+            reset: bool,
+            current_url: Option<&str>
+        ) -> Vec<u8>);
+    scoped!(
         /// Submit one group mutation and return the raw reply bytes.
         group_mutation_raw(request: &crate::GroupRpc) -> Vec<u8>);
     scoped!(
@@ -460,6 +476,9 @@ impl AsyncAccountRequest {
         query_red_packet_detail(
             request: &crate::red_packets::RedPacketDetailRequest
         ) -> crate::red_packets::RedPacketDetailReply);
+    scoped!(
+        /// Sync per-contact typing tickets (`bypinfosynctypingcontactticket`, CGI 17849).
+        sync_typing_tickets(synckey: u64, scene: u32) -> crate::typing::TypingTicketSyncReply);
     scoped!(
         /// Tell the server a conversation was read.
         notify_read_session(request: &crate::SessionReadNotification) -> crate::SessionReadReply);
@@ -519,11 +538,31 @@ impl AsyncAccountRequest {
         /// Submit the uploaded standard and thumbnail copies, including an original when present.
         send_image(destination: &str, client_id: &str, upload: &crate::media::UploadedImage) -> crate::media_send::MediaSendResult);
     scoped!(
+        /// Submit the uploaded image copies as one item of a set of photos and videos.
+        send_image_with_group(destination: &str, client_id: &str, upload: &crate::media::UploadedImage,
+            group: Option<crate::media_send::MediaGroup>) -> crate::media_send::MediaSendResult);
+    scoped!(
+        /// Submit the uploaded image copies with optional `<extcommoninfo>` metadata.
+        send_image_with_options(destination: &str, client_id: &str, upload: &crate::media::UploadedImage,
+            options: crate::media_send::MediaSendOptions) -> crate::media_send::MediaSendResult);
+    scoped!(
         /// Submit an uploaded video.
         send_video(destination: &str, client_id: &str, upload: &crate::media::UploadedVideo, seconds: u32) -> crate::media_send::MediaSendResult);
     scoped!(
+        /// Submit an uploaded video as one item of a set of photos and videos.
+        send_video_with_group(destination: &str, client_id: &str, upload: &crate::media::UploadedVideo, seconds: u32,
+            group: Option<crate::media_send::MediaGroup>) -> crate::media_send::MediaSendResult);
+    scoped!(
+        /// Submit an uploaded video with optional `<extcommoninfo>` metadata.
+        send_video_with_options(destination: &str, client_id: &str, upload: &crate::media::UploadedVideo, seconds: u32,
+            options: crate::media_send::MediaSendOptions) -> crate::media_send::MediaSendResult);
+    scoped!(
         /// Upload and submit one encoded voice note.
         send_voice(destination: &str, client_id: &str, created_at: u32, duration_ms: u32, encoded: &[u8]) -> crate::media_send::MediaSendResult);
+    scoped!(
+        /// Upload and submit one encoded voice note, optionally carrying a compact reply reference.
+        send_voice_with_quote(destination: &str, client_id: &str, created_at: u32, duration_ms: u32, encoded: &[u8],
+            quote: Option<crate::media_send::MediaQuote>) -> crate::media_send::MediaSendResult);
     scoped!(
         /// Submit one text message.
         send_text(destination: &str, content: &str, options: TextSendOptions) -> crate::TextSendResult);
@@ -557,6 +596,11 @@ impl AsyncAccountRequest {
     scoped!(
         /// Submit one journaled probe or byte continuation for a single sticker send.
         send_sticker_chunk_raw(chunk: &crate::sticker_send::StickerSendChunk<'_>) -> Vec<u8>);
+    scoped!(
+        /// Submit one journaled probe or byte continuation for a single sticker send,
+        /// optionally carrying a compact reply reference.
+        send_sticker_chunk_with_quote_raw(chunk: &crate::sticker_send::StickerSendChunk<'_>,
+            quote: Option<crate::media_send::MediaQuote>) -> Vec<u8>);
 
     /// Submit one text message with a final check right before transport handoff.
     pub async fn send_text_guarded<F>(

@@ -16,7 +16,7 @@ use wechat_store::describe_counts;
 
 /// The transfer a test keeps open.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Hold {
+pub(in crate::media) enum Hold {
     Upload,
     /// The first variant read back after the upload.
     Readback,
@@ -35,7 +35,7 @@ enum Change {
 /// A CDN that tries the account lock from inside every transfer and can keep
 /// one transfer open until the test releases it, and an upstream that accepts
 /// the message.
-struct HeldCdn {
+pub(in crate::media) struct HeldCdn {
     /// The core whose account lock each transfer tries.
     core: OnceLock<Weak<Core>>,
     /// Who held the account lock when a transfer tried it.
@@ -51,7 +51,10 @@ struct HeldCdn {
     /// Downloads written to a sink as they arrive.
     streams: AtomicUsize,
     /// The cookie each submission was sent with.
-    submitted: Mutex<Vec<Vec<u8>>>,
+    pub(in crate::media) submitted: Mutex<Vec<Vec<u8>>>,
+    /// The client ID and set of each submission.
+    pub(in crate::media) sent:
+        Mutex<Vec<(String, Option<wechat_protocol::media_send::MediaGroup>)>>,
 }
 impl HeldCdn {
     /// Try the account lock as another task would, and note who holds it if it
@@ -81,7 +84,7 @@ impl HeldCdn {
         ensure!(*released, "synthetic transfer timed out");
         Ok(())
     }
-    fn release(&self) {
+    pub(in crate::media) fn release(&self) {
         *self.released.0.lock().unwrap() = true;
         self.released.1.notify_all();
     }
@@ -162,6 +165,19 @@ impl MediaTransport for HeldTransport {
             thumbnail: self.0.uploaded(MediaQuality::Thumbnail, "thumbnail"),
         })
     }
+    fn upload_standard_image(
+        &self,
+        _: &wechat_protocol::media::PreparedStandardImageUpload,
+        _: crate::upstream::media::Progress<'_>,
+    ) -> Result<UploadedImage> {
+        self.0.uploads.fetch_add(1, Ordering::SeqCst);
+        self.0.transfer(Hold::Upload, "upload_image")?;
+        Ok(UploadedImage {
+            original: None,
+            standard: self.0.uploaded(MediaQuality::Standard, "standard"),
+            thumbnail: self.0.uploaded(MediaQuality::Thumbnail, "thumbnail"),
+        })
+    }
     fn upload_video(
         &self,
         _: &PreparedVideoUpload,
@@ -210,9 +226,13 @@ impl Upstream for Arc<HeldCdn> {
     fn submit_media(
         &self,
         state: &mut wechat_protocol::AccountState,
-        _: MediaSubmission<'_>,
+        submission: MediaSubmission<'_>,
     ) -> Result<MediaSendResult> {
         self.submitted.lock().unwrap().push(state.cookie.clone());
+        self.sent
+            .lock()
+            .unwrap()
+            .push((submission.client_id.to_owned(), submission.group));
         Ok(MediaSendResult {
             status: SendStatus::ServerAccepted,
             service_code: 0,
@@ -222,7 +242,7 @@ impl Upstream for Arc<HeldCdn> {
     }
 }
 
-fn png(size: u32) -> Vec<u8> {
+pub(in crate::media) fn png(size: u32) -> Vec<u8> {
     picture(size, image::ImageFormat::Png)
 }
 fn picture(size: u32, format: image::ImageFormat) -> Vec<u8> {
@@ -237,7 +257,7 @@ fn picture(size: u32, format: image::ImageFormat) -> Vec<u8> {
 
 /// A connected account whose CDN returns `stored` and holds `hold` open, if
 /// given.
-fn connected(
+pub(in crate::media) fn connected(
     hold: Option<Hold>,
     stored: Vec<u8>,
 ) -> (
@@ -262,6 +282,7 @@ fn connected(
         downloads: AtomicUsize::new(0),
         streams: AtomicUsize::new(0),
         submitted: Mutex::new(vec![]),
+        sent: Mutex::new(vec![]),
     });
     let core = Core::with_upstream(store, None, Arc::new(cdn.clone())).unwrap();
     assert!(cdn.core.set(Arc::downgrade(&core)).is_ok());
@@ -433,15 +454,16 @@ async fn image_transfers_release_the_account_writer() {
         worker.await.unwrap().unwrap();
         let row = core.store.media_job("one", &id).unwrap();
         assert_eq!(row.state, "accepted", "{hold:?}");
+        // A standard send uploads and reads back its standard copy and thumbnail, no original.
         assert_eq!(
             row.data["result"]["verifiedSha256"]
                 .as_array()
                 .unwrap()
                 .len(),
-            3
+            2
         );
         assert_eq!(cdn.uploads.load(Ordering::SeqCst), 1, "{hold:?}");
-        assert_eq!(cdn.downloads.load(Ordering::SeqCst), 3, "{hold:?}");
+        assert_eq!(cdn.downloads.load(Ordering::SeqCst), 2, "{hold:?}");
         assert_eq!(cdn.submitted.lock().unwrap().len(), 1, "{hold:?}");
     }
 }
@@ -494,10 +516,11 @@ fn assert_lock_free(core: &Core, cdn: &HeldCdn, what: &str) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn sends_leave_the_account_lock_free_while_their_bytes_move() {
-    // Uploads, then readbacks: a file streams its upload back, an image reads
-    // its three variants whole and a video streams its video and thumbnail.
+    // Uploads, then readbacks: a file streams its upload back, a standard image
+    // reads its standard copy and thumbnail whole and a video streams its video
+    // and thumbnail.
     for (kind, downloads, streams) in [
-        (MediaKind::Image, 3, 0),
+        (MediaKind::Image, 2, 0),
         (MediaKind::File, 1, 1),
         (MediaKind::Video, 2, 2),
     ] {

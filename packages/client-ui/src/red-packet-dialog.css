@@ -1,36 +1,30 @@
-.red-packet-dialog {
+dialog.ui-dialog.red-packet-dialog {
   width: min(380px, calc(100vw - 32px));
   max-height: min(620px, calc(100vh - 48px));
-  padding: 0;
   border: none;
-  border-radius: 16px;
-  overflow: hidden;
-  background: var(--surface);
-  color: var(--ink);
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.34);
 }
-.red-packet-dialog::backdrop {
-  background: rgba(15, 16, 20, 0.56);
-  backdrop-filter: blur(2px);
-}
-.red-packet-close {
+.red-packet-close.icon-btn {
   position: absolute;
   top: 12px;
   right: 12px;
-  display: grid;
-  place-items: center;
   width: 30px;
   height: 30px;
-  border: none;
-  border-radius: 50%;
   background: rgba(0, 0, 0, 0.16);
   color: #fff6df;
-  cursor: pointer;
 }
-.red-packet-close:hover {
+.red-packet-close.icon-btn > svg.icon {
+  width: 16px;
+  height: 16px;
+}
+.red-packet-close.icon-btn:hover:not(:disabled),
+.dark .red-packet-close.icon-btn:hover:not(:disabled) {
   background: rgba(0, 0, 0, 0.28);
+  color: #ffffff;
 }
-.red-packet-close.is-dark {
+.red-packet-close.icon-btn.is-dark,
+.red-packet-close.icon-btn.is-dark:hover:not(:disabled),
+.dark .red-packet-close.icon-btn.is-dark:hover:not(:disabled) {
   background: var(--accent-soft, rgba(74, 73, 77, 0.12));
   color: var(--ink);
 }

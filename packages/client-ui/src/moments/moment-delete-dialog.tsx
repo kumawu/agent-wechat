@@ -1,8 +1,9 @@
 import { AlertCircle } from "lucide-react";
-import { useEffect, useId, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useId, useRef, useState } from "react";
 import type { Connection } from "../connection.ts";
 import { t } from "../i18n.ts";
+import { Dialog } from "../primitives/dialog.tsx";
+import { ModalHeader } from "../primitives/modal-header.tsx";
 import { isMomentNotFoundError, momentErrorMessage } from "./moment-errors.ts";
 
 export type DeleteMomentOutcome = {
@@ -27,23 +28,11 @@ export function MomentDeleteDialog({
   onDeleted: (outcome: DeleteMomentOutcome) => void;
   onClose: () => void;
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const cancelRef = useRef<HTMLButtonElement>(null);
   const headingId = useId();
   const descriptionId = useId();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    const focused = document.activeElement;
-    dialog?.showModal();
-    cancelRef.current?.focus();
-    return () => {
-      dialog?.close();
-      if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
-    };
-  }, []);
 
   async function handleConfirm() {
     if (busy) return;
@@ -66,21 +55,17 @@ export function MomentDeleteDialog({
     }
   }
 
-  return createPortal(
-    <dialog
-      ref={dialogRef}
+  return (
+    <Dialog
       className="modal moments-delete-modal"
-      aria-labelledby={headingId}
-      aria-describedby={descriptionId}
-      onMouseDown={(event) => {
-        if (event.target === dialogRef.current && !busy) onClose();
-      }}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!busy) onClose();
-      }}
+      size="sm"
+      labelledBy={headingId}
+      describedBy={descriptionId}
+      initialFocusRef={cancelRef}
+      closeDisabled={busy}
+      onClose={onClose}
     >
-      <h2 id={headingId}>{t("moments.deletePostTitle")}</h2>
+      <ModalHeader title={t("moments.deletePostTitle")} titleId={headingId} />
       <p id={descriptionId} className="moments-delete-copy">
         {t("moments.deletePostBody")}
       </p>
@@ -98,7 +83,6 @@ export function MomentDeleteDialog({
           {busy ? t("moments.deleting") : t("moments.delete")}
         </button>
       </div>
-    </dialog>,
-    document.body,
+    </Dialog>
   );
 }

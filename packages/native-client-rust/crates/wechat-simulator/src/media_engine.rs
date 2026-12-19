@@ -7,6 +7,10 @@ use wechat_protocol::media::{
 mod app_message_fixtures;
 #[path = "chat_history_fixture.rs"]
 mod chat_history;
+#[path = "media_group_engine.rs"]
+mod media_group;
+
+pub(super) use media_group::{recall_message, receive_group, ReceiveGroupParams};
 
 pub(super) fn request(
     db: &mut Connection,
@@ -231,15 +235,175 @@ mod upload;
 const FILE_NAME: &str = "simulator-note.txt";
 const FILE_BYTES: &[u8] = b"A file from the local AgentWechat simulator.\n";
 
-pub(super) fn receive(
-    db: &mut Connection,
+pub(in crate::engine) struct ReceiveMediaParams<'a> {
+    pub(in crate::engine) account: &'a str,
+    pub(in crate::engine) peer: &'a str,
+    pub(in crate::engine) kind: &'a str,
+    pub(in crate::engine) sender: Option<&'a str>,
+    pub(in crate::engine) reply_to: Option<&'a str>,
+    pub(in crate::engine) self_sent: bool,
+}
+
+pub(super) fn parse_reply_to(
+    reply_to: &str,
+    created_at: u32,
+) -> Result<wechat_protocol::media_send::MediaQuote> {
+    let server_id: u64 = reply_to
+        .parse()
+        .context(wechat_error::codes::INVALID_QUOTE_REFERENCE)?;
+    ensure!(
+        server_id > 0 && server_id.to_string() == reply_to,
+        wechat_error::codes::INVALID_QUOTE_REFERENCE
+    );
+    wechat_protocol::media_send::MediaQuote::new(server_id, created_at)
+}
+
+fn attach_media_quote(
+    xml: String,
+    quote: Option<wechat_protocol::media_send::MediaQuote>,
+) -> Result<String> {
+    let Some(quote) = quote else {
+        return Ok(xml);
+    };
+    let end = xml
+        .rfind("</msg>")
+        .context(wechat_error::codes::UNSUPPORTED_SIMULATOR_OPERATION)?;
+    let ext = quote.to_string();
+    let mut out = String::with_capacity(xml.len() + ext.len());
+    out.push_str(&xml[..end]);
+    out.push_str(&ext);
+    out.push_str(&xml[end..]);
+    Ok(out)
+}
+
+fn build_fixture_media(
+    tx: &Connection,
     account: &str,
     peer: &str,
     kind: &str,
     sender: Option<&str>,
-) -> Result<()> {
-    validate_destination(db, account, peer)?;
-    let envelope = group_envelope(db, account, peer, sender)?;
+    app_fixture: Option<app_message_fixtures::Fixture>,
+) -> Result<(u32, String, Option<Vec<u8>>)> {
+    let image = image_bytes()?;
+    if let Some(fixture) = app_fixture {
+        return Ok((49, fixture.xml(sender.unwrap_or(peer)), None));
+    }
+    if kind == "chat_history" {
+        return Ok((
+            49,
+            chat_history::message_xml(tx, account, peer, sender.unwrap_or(peer))?,
+            None,
+        ));
+    }
+    if kind == "sticker" {
+        let bytes = include_bytes!("../fixtures/sticker.gif");
+        return Ok((
+            47,
+            format!(
+                "<msg><emoji cdnurl=\"{}\" len=\"{}\" md5=\"{}\" /></msg>",
+                sticker_url(account),
+                bytes.len(),
+                hex(&wechat_protocol::crypto::md5(bytes))
+            ),
+            None,
+        ));
+    }
+    if kind == "file_upload_notice" {
+        let xml = upload::notice_xml(sender.unwrap_or(peer), FILE_NAME, FILE_BYTES.len());
+        return Ok((49, xml, None));
+    }
+    if kind == "voice" {
+        let pcm: Vec<i16> = (0..16000)
+            .map(|n| ((n as f32 * 440.0 * std::f32::consts::TAU / 16000.0).sin() * 1800.0) as i16)
+            .collect();
+        let bytes = wechat_protocol::silk::encode(&pcm)?;
+        return Ok((
+            34,
+            wechat_protocol::media_send::local_voice_xml(bytes.len(), 1000)?,
+            Some(bytes),
+        ));
+    }
+    let (bytes, quality, name) = match kind {
+        "image" => (image, MediaQuality::Original, "simulator-image.png"),
+        "video" => (
+            include_bytes!("../fixtures/sample.mp4").to_vec(),
+            MediaQuality::Video,
+            "simulator-video.mp4",
+        ),
+        _ => (FILE_BYTES.to_vec(), MediaQuality::File, FILE_NAME),
+    };
+    let material = format!(
+        "{:x}",
+        Sha256::digest(format!("{account}:{kind}:{}", head(tx, account)?))
+    );
+    let prepared =
+        PreparedUpload::with_material(&bytes, quality, name, peer, &[7; 16], &material[..32])?;
+    let primary = fixture_object(tx, account, &prepared, quality, &bytes)?;
+    let (message_type, xml) = if kind == "image" {
+        let standard = fixture_object(tx, account, &prepared, MediaQuality::Standard, &bytes)?;
+        let thumbnail = fixture_object(tx, account, &prepared, MediaQuality::Thumbnail, &bytes)?;
+        (
+            3,
+            wechat_protocol::media_send::local_image_xml(&UploadedImage {
+                original: Some(primary),
+                standard,
+                thumbnail,
+            })?,
+        )
+    } else if kind == "video" {
+        let thumbnail_bytes = image_bytes_as(image::ImageFormat::Jpeg)?;
+        let thumbnail = fixture_object(
+            tx,
+            account,
+            &prepared,
+            MediaQuality::Thumbnail,
+            &thumbnail_bytes,
+        )?;
+        let thumb_md5 = thumbnail.md5.clone();
+        let xml = wechat_protocol::media_send::local_video_xml(
+            &UploadedVideo {
+                video: primary,
+                thumbnail,
+                original: None,
+            },
+            1,
+        )?;
+        // Incoming WeChat `<videomsg>` carries `cdnthumbmd5` so profile
+        // hardlinks can be located by MD5 after sidecar asset rows prune.
+        let xml = xml.replacen(
+            "/></msg>",
+            &format!(" cdnthumbmd5=\"{thumb_md5}\"/></msg>"),
+            1,
+        );
+        (43, xml)
+    } else {
+        let xml = wechat_protocol::media_send::local_file_xml(peer, &primary)?;
+        if kind == "uploaded_file" {
+            (49, upload::name_notice(tx, account, peer, &xml)?)
+        } else {
+            (49, xml)
+        }
+    };
+    Ok((message_type, xml, None))
+}
+
+pub(super) fn receive(db: &mut Connection, params: ReceiveMediaParams<'_>) -> Result<()> {
+    let ReceiveMediaParams {
+        account,
+        peer,
+        kind,
+        sender,
+        reply_to,
+        self_sent,
+    } = params;
+    let envelope = if self_sent {
+        validate_peer(peer)?;
+        ensure!(sender.is_none(), "sender_requires_group");
+        String::new()
+    } else {
+        validate_destination(db, account, peer)?;
+        group_envelope(db, account, peer, sender)?
+    };
     let app_fixture =
         serde_json::from_value::<app_message_fixtures::Fixture>(Value::String(kind.into())).ok();
     ensure!(
@@ -257,116 +421,32 @@ pub(super) fn receive(
             || app_fixture.is_some(),
         "unsupported_simulator_media"
     );
+    ensure!(
+        reply_to.is_none() || matches!(kind, "image" | "voice" | "video" | "sticker"),
+        wechat_error::codes::UNSUPPORTED_QUOTE_SEND_KIND
+    );
     seed(db, account)?;
     let tx = db.transaction()?;
-    let image = image_bytes()?;
-    let (message_type, xml, voice) = if let Some(fixture) = app_fixture {
-        (49, fixture.xml(sender.unwrap_or(peer)), None)
-    } else if kind == "chat_history" {
-        (
-            49,
-            chat_history::message_xml(&tx, account, peer, sender.unwrap_or(peer))?,
-            None,
-        )
-    } else if kind == "sticker" {
-        let bytes = include_bytes!("../fixtures/sticker.gif");
-        (
-            47,
-            format!(
-                "<msg><emoji cdnurl=\"{}\" len=\"{}\" md5=\"{}\" /></msg>",
-                sticker_url(account),
-                bytes.len(),
-                hex(&wechat_protocol::crypto::md5(bytes))
-            ),
-            None,
-        )
-    } else if kind == "file_upload_notice" {
-        let xml = upload::notice_xml(sender.unwrap_or(peer), FILE_NAME, FILE_BYTES.len());
-        (49, xml, None)
-    } else if kind == "voice" {
-        let pcm: Vec<i16> = (0..16000)
-            .map(|n| ((n as f32 * 440.0 * std::f32::consts::TAU / 16000.0).sin() * 1800.0) as i16)
-            .collect();
-        let bytes = wechat_protocol::silk::encode(&pcm)?;
-        (
-            34,
-            wechat_protocol::media_send::local_voice_xml(bytes.len(), 1000)?,
-            Some(bytes),
-        )
+    let time = clock(&tx)?;
+    let quote = reply_to
+        .map(|server_id| parse_reply_to(server_id, time))
+        .transpose()?;
+    let (message_type, xml, voice) =
+        build_fixture_media(&tx, account, peer, kind, sender, app_fixture)?;
+    let xml = format!("{envelope}{}", attach_media_quote(xml, quote)?);
+    let (from, to) = if self_sent {
+        (own(account), peer.to_owned())
     } else {
-        let (bytes, quality, name) = match kind {
-            "image" => (image.clone(), MediaQuality::Original, "simulator-image.png"),
-            "video" => (
-                include_bytes!("../fixtures/sample.mp4").to_vec(),
-                MediaQuality::Video,
-                "simulator-video.mp4",
-            ),
-            _ => (FILE_BYTES.to_vec(), MediaQuality::File, FILE_NAME),
-        };
-        let material = format!(
-            "{:x}",
-            Sha256::digest(format!("{account}:{kind}:{}", head(&tx, account)?))
-        );
-        let prepared =
-            PreparedUpload::with_material(&bytes, quality, name, peer, &[7; 16], &material[..32])?;
-        let primary = fixture_object(&tx, account, &prepared, quality, &bytes)?;
-        let (message_type, xml) = if kind == "image" {
-            let standard = fixture_object(&tx, account, &prepared, MediaQuality::Standard, &bytes)?;
-            let thumbnail =
-                fixture_object(&tx, account, &prepared, MediaQuality::Thumbnail, &bytes)?;
-            (
-                3,
-                wechat_protocol::media_send::local_image_xml(&UploadedImage {
-                    original: Some(primary),
-                    standard,
-                    thumbnail,
-                })?,
-            )
-        } else if kind == "video" {
-            let thumbnail_bytes = image_bytes_as(image::ImageFormat::Jpeg)?;
-            let thumbnail = fixture_object(
-                &tx,
-                account,
-                &prepared,
-                MediaQuality::Thumbnail,
-                &thumbnail_bytes,
-            )?;
-            let thumb_md5 = thumbnail.md5.clone();
-            let xml = wechat_protocol::media_send::local_video_xml(
-                &UploadedVideo {
-                    video: primary,
-                    thumbnail,
-                    original: None,
-                },
-                1,
-            )?;
-            // Incoming WeChat `<videomsg>` carries `cdnthumbmd5` so profile
-            // hardlinks can be located by MD5 after sidecar asset rows prune.
-            let xml = xml.replacen(
-                "/></msg>",
-                &format!(" cdnthumbmd5=\"{thumb_md5}\"/></msg>"),
-                1,
-            );
-            (43, xml)
-        } else {
-            let xml = wechat_protocol::media_send::local_file_xml(peer, &primary)?;
-            if kind == "uploaded_file" {
-                (49, upload::name_notice(&tx, account, peer, &xml)?)
-            } else {
-                (49, xml)
-            }
-        };
-        (message_type, xml, None)
+        (peer.to_owned(), own(account))
     };
-    let xml = format!("{envelope}{xml}");
     let (server, command) = store_message(
         &tx,
         account,
         message_type,
-        peer,
-        &own(account),
+        &from,
+        &to,
         (xml.as_bytes(), "<msgsource/>"),
-        clock(&tx)?,
+        time,
     )?;
     if let Some(bytes) = voice {
         tx.execute(
@@ -481,6 +561,8 @@ mod tests {
                     peer: "sim_mei".into(),
                     kind: kind.into(),
                     sender: None,
+                    reply_to: None,
+                    self_sent: false,
                 })
                 .unwrap();
         }
@@ -531,6 +613,8 @@ mod tests {
                 peer: "sim_mei".into(),
                 kind: "chat_history".into(),
                 sender: None,
+                reply_to: None,
+                self_sent: false,
             })
             .unwrap();
         let (xml, objects) = {
@@ -678,5 +762,121 @@ mod tests {
             .unwrap(),
             1
         );
+    }
+
+    #[test]
+    fn receive_media_group_emits_distinct_grouped_items_and_supports_recall() {
+        let temp = wechat_platform::private_tempdir("sim-media-group-").unwrap();
+        let engine = Engine::open(&temp.path().join("state.sqlite")).unwrap();
+        let session = login(&engine, "first");
+        let reply = engine
+            .control(Control::ReceiveMediaGroup {
+                account: "first".into(),
+                peer: "sim_mei".into(),
+                items: vec![
+                    MediaGroupSeedItem {
+                        kind: "image".into(),
+                        art: Some("sunset".into()),
+                    },
+                    MediaGroupSeedItem {
+                        kind: "video".into(),
+                        art: Some("forest".into()),
+                    },
+                    MediaGroupSeedItem {
+                        kind: "image".into(),
+                        art: Some("coffee".into()),
+                    },
+                ],
+                sender: None,
+                group_id: None,
+                count: None,
+                self_sent: false,
+                reply_to: None,
+            })
+            .unwrap();
+        let group_id = reply["group_id"].as_str().unwrap().to_owned();
+        let server_ids: Vec<String> = reply["server_ids"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap().to_owned())
+            .collect();
+        assert_eq!(server_ids.len(), 3);
+        let payloads: Vec<String> = {
+            let db = engine.db.lock().unwrap();
+            let mut stmt = db
+                .prepare("SELECT command FROM messages WHERE account='first' ORDER BY sequence ASC")
+                .unwrap();
+            let rows: Vec<String> = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .unwrap()
+                .map(|raw| {
+                    String::from_utf8_lossy(
+                        &serde_json::from_str::<SyncCommand>(&raw.unwrap())
+                            .unwrap()
+                            .payload,
+                    )
+                    .into_owned()
+                })
+                .collect();
+            rows
+        };
+        let expected_tag = format!(
+            "<extcommoninfo><groupinfo><type>1</type><id>{group_id}</id><count>3</count></groupinfo></extcommoninfo>"
+        );
+        let grouped_payloads: Vec<&String> = payloads
+            .iter()
+            .filter(|xml| xml.contains(&expected_tag))
+            .collect();
+        assert_eq!(grouped_payloads.len(), 3);
+        let descriptors: Vec<MediaDescriptor> = {
+            let db = engine.db.lock().unwrap();
+            let mut stmt = db
+                .prepare("SELECT metadata FROM media_objects WHERE account='first'")
+                .unwrap();
+            let rows: Vec<MediaDescriptor> = stmt
+                .query_map([], |r| r.get::<_, String>(0))
+                .unwrap()
+                .map(|raw| {
+                    serde_json::from_str::<UploadedMedia>(&raw.unwrap())
+                        .unwrap()
+                        .descriptor
+                })
+                .collect();
+            rows
+        };
+        assert_eq!(descriptors.len(), 8);
+        for descriptor in descriptors {
+            engine
+                .request(Request::Media {
+                    session: session.clone(),
+                    request: MediaRequest::Download { descriptor },
+                })
+                .unwrap();
+        }
+        engine
+            .control(Control::RecallMessage {
+                account: "first".into(),
+                peer: "sim_mei".into(),
+                server_id: server_ids[1].clone(),
+                replacement_text: Some("Mei recalled a message".into()),
+                sender: None,
+            })
+            .unwrap();
+        let last_payload = {
+            let db = engine.db.lock().unwrap();
+            let raw: String = db
+                .query_row(
+                    "SELECT command FROM messages WHERE account='first' ORDER BY sequence DESC LIMIT 1",
+                    [],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            String::from_utf8_lossy(&serde_json::from_str::<SyncCommand>(&raw).unwrap().payload)
+                .into_owned()
+        };
+        assert!(last_payload.contains("<sysmsg type=\"revokemsg\">"));
+        assert!(last_payload.contains(&format!("<newmsgid>{}</newmsgid>", server_ids[1])));
+        assert!(last_payload.contains("<replacemsg>Mei recalled a message</replacemsg>"));
     }
 }

@@ -7,8 +7,10 @@ import "./contact-details.css";
 import "./contact-labels.css";
 import { ChatsRail, ChatsSidebar } from "./chat-sidebar.tsx";
 import { conversationCategory, conversationUnreadCounts, savedConversationCategories } from "./conversation-filters.ts";
+import { useConversationVisible } from "./conversation-visibility.ts";
 import { minimizedThreads } from "./minimized-groups.ts";
 import { useMinimizedSidebar } from "./use-minimized-sidebar.ts";
+import { useTypingIndicator } from "./use-typing-indicator.ts";
 import { useThreadPinPreview } from "./thread-pinning.tsx";
 import { t, useLanguage } from "./i18n.ts";
 import { DesktopUpdates } from "./desktop-updates.tsx";
@@ -22,14 +24,15 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { NativeApiError, type NativeMessage } from "@agent-wechat/shared";
 import { bootstrap, type Connection } from "./connection.ts";
 import { readableError, type Account } from "./session.ts";
-import { ErrorNotice, Welcome } from "./ui.tsx";
+import { ErrorNotice, Icon, Welcome } from "./ui.tsx";
 import { useContactCardDrafts, useStickerDrafts } from "./composer-drafts.ts";
+import { canQuoteMediaCapability, canQuoteTextCapability } from "./composer-reply.ts";
+import { useComposerSend } from "./composer-send.ts";
 import { ShareContactCardDialog } from "./contact-cards.tsx";
 import type { ShareCardAttempt, ShareCardTarget } from "./contact-card-helpers.ts";
-import { sendAttachmentBatch } from "./attachment-drafts.ts";
 import { conversationName, orderThreads } from "./thread-preview.ts";
-import { AccountChooser } from "./account-chooser.tsx";
-import { SettingsDialog } from "./settings-dialog.tsx";
+import { AccountChooser, type ChooserSettingsTarget } from "./account-chooser.tsx";
+import { SettingsDialog, type SettingsSection } from "./settings-dialog.tsx";
 import { AccountMenu } from "./account-menu.tsx";
 import { NewChat } from "./new-chat.tsx";
 import { router, useHash, useRoute } from "./router.ts";
@@ -43,13 +46,17 @@ import { FavoritesSidebar } from "./favorites/favorites-sidebar.tsx";
 import { parseFavoriteRouteId } from "./favorites/favorites-helpers.ts";
 import { useFavorites } from "./favorites/use-favorites.ts";
 import { MomentComposerProvider } from "./moments/moment-composer-context.tsx";
+import { useMomentFeedStatus } from "./moments/use-moment-feed-status.ts";
 import { useMomentNotices } from "./moments/use-moment-notices.ts";
 import { ShellWorkspace } from "./shell-workspace.tsx";
 import "./style.css";
+import "./primitives/spinner.css";
 import "./onboarding.css";
 import "./client.css";
+import "./chat-font-size.css";
 import "./thread-folding.css";
 import "./calls/calls.css";
+import "./chat-font-size.ts";
 import { CallStage } from "./calls/call-stage.tsx";
 import { CallWorkspaceChrome } from "./calls/call-workspace.tsx";
 import { clampSplitChatWidth, readSavedSplitWidth } from "./calls/call-layout.ts";
@@ -95,7 +102,8 @@ function homeRoute(connection: Connection, accounts: Account[]): Exclude<Route, 
   const returning = accounts.find((account) => account.id === last && account.authenticated === true);
   if (!returning) return { name: "accounts", server };
   const section = connection.cache.view(returning.id).section;
-  const name = section === "contacts" ? "contacts" : section === "favorites" ? "favorites" : section === "moments" ? "moments" : "chats";
+  const name =
+    section === "me" ? "me" : section === "contacts" ? "contacts" : section === "favorites" ? "favorites" : section === "moments" ? "moments" : "chats";
   return { name, server, account: returning.id };
 }
 function App() {
@@ -234,8 +242,10 @@ function Client({
   const [notice, setNotice] = useState<{ text: string; hash: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [signingIn, setSigningIn] = useState<string | null>(null);
+  const [signingOutAccount, setSigningOutAccount] = useState<string | null>(null);
   const adding = useRef(false);
-  const [managed, setManaged] = useState<string | null>(null);
+  const [chooserSettings, setChooserSettings] = useState<ChooserSettingsTarget | null>(null);
+  const supportIssueUrl = useSupportIssueUrl(connection.hubVersion);
   const known = useRef(new Set<string>());
   for (const item of state.accounts) known.current.add(item.id);
   const accountsRoute: Route = { name: "accounts", server: serverId };
@@ -246,7 +256,21 @@ function Client({
   }
   const account = intent.name !== "accounts" ? state.accounts.find((item) => item.id === intent.account) : undefined;
   const screen: "accounts" | "login" | "chats" | "opening" =
-    intent.name === "accounts" ? "accounts" : !account ? "opening" : !account.authenticated || signingIn === account.id ? "login" : "chats";
+    intent.name === "accounts"
+      ? "accounts"
+      : !account
+        ? "opening"
+        : !account.authenticated && signingOutAccount === account.id
+          ? "accounts"
+          : !account.authenticated || signingIn === account.id
+            ? "login"
+            : "chats";
+  useEffect(() => {
+    if (!signingOutAccount || !account || account.id !== signingOutAccount || account.authenticated) return;
+    setSigningOutAccount(null);
+    setChooserSettings({ section: "accounts", accountId: account.id });
+    router.replace({ name: "accounts", server: serverId });
+  }, [signingOutAccount, account, serverId]);
   useEffect(() => {
     if (own) return;
     const home = homeRoute(connection, state.accounts);
@@ -304,7 +328,11 @@ function Client({
   useEffect(() => {
     document.body.classList.toggle("onboarding-active", !showing);
   }, [showing]);
+  useEffect(() => {
+    if (screen !== "accounts") setChooserSettings(null);
+  }, [screen]);
   function open(item: Account) {
+    setChooserSettings(null);
     setError("");
     router.push({ name: item.authenticated ? "chats" : "login", server: serverId, account: item.id });
   }
@@ -372,22 +400,60 @@ function Client({
   if (screen === "accounts") {
     const shown = notice?.hash === hash ? notice.text : "";
     return (
-      <Welcome simulator={simulator}>
+      <Welcome
+        simulator={simulator}
+        topActions={
+          <button type="button" className="onboarding-settings-btn" aria-label={t("main.settings")} onClick={() => setChooserSettings({ section: "general" })}>
+            <Icon name="settings" />
+            <span>{t("settings.openSettings")}</span>
+          </button>
+        }
+      >
         <AccountChooser
           connection={connection}
-          session={session}
           state={state}
           simulator={simulator}
           busy={busy}
           error={error}
           shown={shown}
           localHubBanner={localHubBanner}
-          managed={managed}
-          setManaged={setManaged}
           open={open}
           add={add}
           disconnect={disconnect}
+          openSettings={setChooserSettings}
         />
+        {chooserSettings && (
+          <SettingsDialog
+            connection={connection}
+            session={session}
+            state={state}
+            account={undefined}
+            simulator={simulator}
+            theme={theme}
+            setTheme={setTheme}
+            onClose={() => setChooserSettings(null)}
+            onOpenAccount={open}
+            onAddAccount={() => {
+              setChooserSettings(null);
+              void add();
+            }}
+            addingAccount={busy}
+            onConnect={(next) => {
+              setChooserSettings(null);
+              onConnect(next);
+            }}
+            disconnect={(openSettings = false) => {
+              setChooserSettings(null);
+              disconnect(openSettings);
+            }}
+            isLocalActive={isLocalActive}
+            localHubStatus={localHubStatus}
+            focusTroubleshoot={chooserSettings.focusTroubleshoot}
+            initialSection={chooserSettings.section}
+            initialAccountId={chooserSettings.accountId}
+            supportIssueUrl={supportIssueUrl}
+          />
+        )}
       </Welcome>
     );
   }
@@ -402,6 +468,19 @@ function Client({
       theme={theme}
       setTheme={setTheme}
       switchAccount={switchAccount}
+      openAccount={open}
+      onActiveAccountLeft={(leftAccount, reason) => {
+        setSigningOutAccount(null);
+        if (reason === "signedOut") {
+          setChooserSettings({ section: "accounts", accountId: leftAccount.id });
+        } else {
+          setChooserSettings(null);
+        }
+        switchAccount(true);
+      }}
+      onActiveAccountSignOutPending={(targetAccount, pending) => {
+        setSigningOutAccount(pending ? targetAccount.id : null);
+      }}
       addAccount={() => void add()}
       addingAccount={busy}
       onConnect={onConnect}
@@ -409,6 +488,7 @@ function Client({
       isLocalActive={isLocalActive}
       localHubStatus={localHubStatus}
       localHubBanner={localHubBanner}
+      supportIssueUrl={supportIssueUrl}
     />
   );
 }
@@ -421,6 +501,9 @@ function Chats({
   theme,
   setTheme,
   switchAccount,
+  openAccount,
+  onActiveAccountLeft,
+  onActiveAccountSignOutPending,
   addAccount,
   addingAccount,
   onConnect,
@@ -428,6 +511,7 @@ function Chats({
   isLocalActive,
   localHubStatus,
   localHubBanner,
+  supportIssueUrl,
 }: {
   connection: Connection;
   route: ChatsRoute;
@@ -438,6 +522,9 @@ function Chats({
   theme: string;
   setTheme: (t: string) => void;
   switchAccount: (replace?: boolean) => void;
+  openAccount: (account: Account) => void;
+  onActiveAccountLeft: (account: Account, reason: "signedOut" | "removed") => void;
+  onActiveAccountSignOutPending: (account: Account, pending: boolean) => void;
   addAccount: () => void;
   addingAccount: boolean;
   onConnect: (connection: Connection) => void;
@@ -445,10 +532,12 @@ function Chats({
   isLocalActive: boolean;
   localHubStatus: LocalHubStatus | null;
   localHubBanner: string | null;
+  supportIssueUrl: string;
 }) {
   const { session, simulator } = connection,
     state = useSyncExternalStore(session.subscribe, session.snapshot);
   const [focusTroubleshoot, setFocusTroubleshoot] = useState(false);
+  const [settingsInitialSection, setSettingsInitialSection] = useState<SettingsSection | undefined>(undefined);
   const [query] = useState("");
   const [omniScope, setOmniScope] = useState<string | null>(null);
   const [requestSelection, setRequestSelection] = useState<RequestSelection | null>(null);
@@ -522,16 +611,24 @@ function Chats({
   const lastView = useRef<ViewRoute>({ name: "chats", ...here });
   if (isViewRoute(route)) lastView.current = route;
   const view = isViewRoute(route) ? route : lastView.current;
-  const section: "chats" | "contacts" | "favorites" | "moments" =
-    view.name === "moments" || view.name === "moment-album" || view.name === "moment-notices" || view.name === "moment-detail"
-      ? "moments"
-      : view.name === "contacts" || view.name === "friend-requests" || view.name === "contact-labels"
-        ? "contacts"
-        : view.name === "favorites" || view.name === "favorite" || view.name === "favorite-new"
-          ? "favorites"
-          : "chats";
+  const section: "chats" | "contacts" | "favorites" | "moments" | "me" =
+    view.name === "me"
+      ? "me"
+      : view.name === "moments" || view.name === "moment-album" || view.name === "moment-notices" || view.name === "moment-detail"
+        ? "moments"
+        : view.name === "contacts" || view.name === "friend-requests" || view.name === "contact-labels"
+          ? "contacts"
+          : view.name === "favorites" || view.name === "favorite" || view.name === "favorite-new"
+            ? "favorites"
+            : "chats";
   const callSplitActive =
-    callStageOpen && callSplitChat && view.name !== "friend-requests" && view.name !== "contact-labels" && section !== "favorites" && section !== "moments";
+    callStageOpen &&
+    callSplitChat &&
+    view.name !== "friend-requests" &&
+    view.name !== "contact-labels" &&
+    section !== "favorites" &&
+    section !== "moments" &&
+    section !== "me";
   const contactLabels = useContactLabels(connection, state.account, section === "contacts");
   const minimized = useMinimizedSidebar({ view, section: section === "contacts" ? "contacts" : "chats", account: state.account, connection, here, listRoute });
   const selectedFavoriteId = view.name === "favorite" ? parseFavoriteRouteId(view.favorite) : null;
@@ -542,6 +639,16 @@ function Chats({
     selectedId: selectedFavoriteId,
   });
   const momentNotices = useMomentNotices(connection, state.account);
+  const momentFeedStatus = useMomentFeedStatus(connection, state.account);
+  const [momentsFeedReloadToken, setMomentsFeedReloadToken] = useState(0);
+  const openMoments = () => {
+    if (view.name === "moments") {
+      setMomentsFeedReloadToken((count) => count + 1);
+    }
+    if (route.name !== "moments") {
+      router.push({ name: "moments", ...here });
+    }
+  };
   const routeThread = "thread" in view ? view.thread : null;
   const mobile =
     routeThread !== null ||
@@ -549,11 +656,22 @@ function Chats({
     view.name === "contact-labels" ||
     view.name === "favorite" ||
     view.name === "favorite-new" ||
-    section === "moments";
+    section === "moments" ||
+    section === "me";
+  const conversationVisible = useConversationVisible({
+    inChatsSection: section === "chats",
+    mobileConversationOpen: mobile,
+    callStageOpen,
+    callSplitActive,
+  });
+  const canPeekChat = conversationVisible && Boolean(state.selected) && state.messages.length > 0;
   const details = view.name === "info";
   const settings = route.name === "settings";
   useEffect(() => {
-    if (!settings) setFocusTroubleshoot(false);
+    if (!settings) {
+      setFocusTroubleshoot(false);
+      setSettingsInitialSection(undefined);
+    }
   }, [settings]);
   const newChat = route.name === "new-chat";
   const synced = route.account === state.account;
@@ -575,27 +693,18 @@ function Chats({
   }, [routeThread, synced, state.account, state.selected, state.loading, state.opening]);
   useEffect(() => {
     if (!desktop || !connection.desktopId) return;
-    const narrow = window.matchMedia("(max-width: 720px)");
-    const report = () => {
-      const focusedThread =
-        section === "chats" && (!narrow.matches || mobile) && !settings && !newChat && !accountMenu && (!callStageOpen || callSplitActive)
-          ? state.selected
-          : null;
-      void desktopInvoke("notifications_context", {
-        focus: {
-          connectionId: connection.desktopId,
-          accountId: state.account,
-          threadId: focusedThread,
-        },
-      });
-    };
-    report();
-    narrow.addEventListener("change", report);
+    const focusedThread = conversationVisible && !settings && !newChat && !accountMenu ? state.selected : null;
+    void desktopInvoke("notifications_context", {
+      focus: {
+        connectionId: connection.desktopId,
+        accountId: state.account,
+        threadId: focusedThread,
+      },
+    });
     return () => {
-      narrow.removeEventListener("change", report);
       void desktopInvoke("notifications_context", { focus: null });
     };
-  }, [connection, state.account, state.selected, section, mobile, settings, newChat, accountMenu, callStageOpen, callSplitActive]);
+  }, [connection, state.account, state.selected, conversationVisible, settings, newChat, accountMenu]);
   useEffect(() => {
     if (state.account) connection.cache.saveView(state.account, { section, categories });
   }, [connection, state.account, section, categories]);
@@ -633,6 +742,8 @@ function Chats({
   const selectedName = state.selected ? name(state.selected) : "";
   const draftKey = `${state.account}:${state.selected}`,
     draft = drafts[draftKey] ?? "";
+  const draftKeyNow = useRef(draftKey);
+  draftKeyNow.current = draftKey;
   useSyncExternalStore(connection.attachmentDrafts.subscribe, connection.attachmentDrafts.snapshot);
   const attachments = connection.attachmentDrafts.get(state.account ?? "", state.selected ?? "");
   const { stickerDrafts, stickerDraftsNow, putSticker, sendStagedSticker } = useStickerDrafts(session);
@@ -651,10 +762,23 @@ function Chats({
   const allMentionBlocked = draftMentions.some((token) => token.userId === null) && !allowAllMention;
   const inlineCapable = state.capabilities.inlineTextMentions === true && !!state.selected?.endsWith("@chatroom");
   const inlineEditor = inlineCapable || draftMentions.length > 0;
+  const typingIndicator = useTypingIndicator({
+    client: session.client,
+    account: state.account,
+    threadId: state.selected,
+    ownUsername: account?.ownUsername,
+    enabled:
+      account?.authenticated !== false &&
+      state.selectedGroup?.isInGroup !== false &&
+      state.connected &&
+      !state.reconnecting &&
+      state.capabilities.typingIndicator === true,
+  });
   function changeDraft(text: string, tokens: MentionToken[] = []) {
     draftsNow.current = { ...draftsNow.current, [draftKey]: text };
     setDrafts((values) => ({ ...values, [draftKey]: text }));
     setMentionDrafts((values) => ({ ...values, [draftKey]: tokens }));
+    typingIndicator.onDraftInput(text);
   }
   useEffect(() => {
     if (!state.account || !state.selected) return;
@@ -714,7 +838,9 @@ function Chats({
   }, [state.account, state.selected, connection]);
   const savedReply = replyDrafts[draftKey];
   const reply = savedReply && (state.messages.find((message) => message.id === savedReply.id) ?? savedReply);
-  const replyInvalid = !!reply && (!canReply(reply) || reply.serverId !== savedReply?.serverId || state.capabilities.quotedTextSend !== true);
+  const canQuoteText = canQuoteTextCapability(state.capabilities);
+  const canQuoteMedia = canQuoteMediaCapability(state.capabilities);
+  const replyInvalid = !!reply && (!canReply(reply) || reply.serverId !== savedReply?.serverId || (!canQuoteText && !canQuoteMedia));
   useEffect(() => {
     if (draftReady !== draftKey || !state.account || !state.selected) return;
     if (mentionProblems[draftKey]) return;
@@ -738,7 +864,6 @@ function Chats({
     forwardEnabled,
     downloadEnabled,
   });
-  const supportIssueUrl = useSupportIssueUrl(connection.hubVersion);
   const supportHardInterrupt =
     !state.connected ||
     state.reconnecting ||
@@ -767,101 +892,42 @@ function Chats({
     suppressed: supportSuppressed,
     hardInterrupt: supportHardInterrupt,
   });
-  function send() {
-    const text = draftsNow.current[draftKey] ?? draft;
-    if (
-      (!text.trim() && !attachments.files.length && !stickerDraft && !contactCardDraft) ||
-      !!stickerDraft?.busy ||
-      !!contactCardDraft?.busy ||
-      (!text.trim() && !!reply) ||
-      !!attachments.submission ||
-      !state.account ||
-      !state.selected ||
-      !active ||
-      replyInvalid ||
-      pendingQuote.current ||
-      mentionProblems[draftKey] ||
-      allMentionBlocked
-    )
-      return;
-    const stickerAccount = state.account,
-      stickerConversation = state.selected,
-      stagedSticker = stickerDraft,
-      stagedCard = contactCardDraft;
-    const batch = attachments.files.length ? connection.attachmentDrafts.claim(state.account, state.selected) : null;
-    if (attachments.files.length && !batch) return;
-    const outbox = batch ? connection.mediaOutbox(batch.account) : null;
-    setAttachmentSendError(null);
-    if (text.trim()) {
-      connection.cache.writeState(state.account, state.selected, null, "drafts");
-      changeDraft("");
-      clearReply();
-    }
-    const beforeTextSendKeys = text.trim() ? new Set(session.snapshot().sends.map((item) => item.key)) : null;
-    const beforeMediaKeys = outbox ? new Set(outbox.snapshot().map((item) => item.key)) : null;
-    void (text.trim() ? session.send(text, reply, draftMentions) : Promise.resolve(true))
-      .then(async (queued) => {
-        const current = batch ? connection.attachmentDrafts.finish(batch, queued) : true;
-        if (queued) {
-          if (stagedSticker) await sendStagedSticker(stickerAccount, draftKey, stickerConversation, stagedSticker);
-          if (stagedCard) await sendStagedContactCard(stickerAccount, draftKey, stickerConversation, stagedCard);
-          if (current && batch && outbox) {
-            void session.readOnInteraction(batch.account, batch.thread);
-            await sendAttachmentBatch(outbox, batch);
-          }
-          const textAccepted =
-            beforeTextSendKeys !== null &&
-            !session
-              .snapshot()
-              .sends.some(
-                (item) =>
-                  !beforeTextSendKeys.has(item.key) &&
-                  (item.uncertain ||
-                    !!item.error ||
-                    item.intent?.state === "failed" ||
-                    item.intent?.state === "needs_review" ||
-                    item.intent?.state === "cancelled"),
-              );
-          const mediaAccepted =
-            current &&
-            batch !== null &&
-            outbox !== null &&
-            beforeMediaKeys !== null &&
-            !outbox
-              .snapshot()
-              .some(
-                (item) =>
-                  !beforeMediaKeys.has(item.key) &&
-                  (item.uncertain ||
-                    !!item.error ||
-                    item.stage === "failed" ||
-                    item.stage === "cancelled" ||
-                    item.job?.state === "failed" ||
-                    item.job?.state === "needs_review" ||
-                    item.job?.state === "cancelled"),
-              );
-          const stickerAccepted = !!stagedSticker && !stickerDraftsNow.current[draftKey]?.error;
-          const cardAccepted = !!stagedCard && !contactCardDraftsNow.current[draftKey]?.error;
-          if (textAccepted || mediaAccepted || stickerAccepted || cardAccepted) {
-            supportPrompt.onMessageSent();
-          }
-          return;
-        }
-        if (!current) return;
-        // Keep new input, including its recipient identities, if typing resumed.
-        if (!draftsNow.current[draftKey]) {
-          // Restore to the original conversation even if navigation changed.
-          draftsNow.current = { ...draftsNow.current, [draftKey]: text };
-          setDrafts((values) => ({ ...values, [draftKey]: text }));
-          setMentionDrafts((values) => ({ ...values, [draftKey]: draftMentions }));
-          if (reply) setReplyDrafts((replies) => (replies[draftKey] ? replies : { ...replies, [draftKey]: reply }));
-        }
-      })
-      .catch((error) => {
-        if (batch) connection.attachmentDrafts.finish(batch, false);
-        setAttachmentSendError({ target: draftKey, message: readableError(error) });
-      });
-  }
+  const send = useComposerSend({
+    connection,
+    session,
+    state,
+    active,
+    draftKey,
+    draftKeyNow,
+    draft,
+    draftsNow,
+    draftMentions,
+    attachments,
+    stickerDraft,
+    stickerDraftsNow,
+    contactCardDraft,
+    contactCardDraftsNow,
+    reply,
+    replyInvalid,
+    canQuoteText,
+    canQuoteMedia,
+    pendingQuote,
+    setQuoteRestoring,
+    setReplyDrafts,
+    setDrafts,
+    setMentionDrafts,
+    changeDraft,
+    clearReply,
+    focusMessage,
+    name,
+    mentionProblems,
+    allMentionBlocked,
+    setAttachmentSendError,
+    onTypingMessageSent: (sentText) => typingIndicator.onMessageSent({ sentText }),
+    onSupportMessageSent: () => supportPrompt.onMessageSent(),
+    sendStagedSticker,
+    sendStagedContactCard,
+  });
   function acknowledgeComposer() {
     if (state.account && state.selected) void session.readOnInteraction(state.account, state.selected);
   }
@@ -930,7 +996,8 @@ function Chats({
         view.name === "friend-requests" ||
         view.name === "contact-labels" ||
         section === "favorites" ||
-        section === "moments"
+        section === "moments" ||
+        section === "me"
       ) {
         select(callTargetThreadId);
       }
@@ -952,9 +1019,11 @@ function Chats({
         section={section}
         listRoute={listRoute}
         onOpenChats={minimized.openChats}
+        onOpenMoments={openMoments}
         requests={requests}
         momentUnreadCount={momentNotices.unreadCount}
         momentUnreadHasMore={momentNotices.unreadHasMore}
+        momentFeedHasUnread={momentFeedStatus.hasUnread}
         accountMenu={accountMenu}
         setAccountMenu={setAccountMenu}
       />
@@ -971,7 +1040,7 @@ function Chats({
           localHubStatus={localHubStatus}
           setFocusTroubleshoot={setFocusTroubleshoot}
         />
-      ) : section !== "moments" ? (
+      ) : section !== "moments" && section !== "me" ? (
         <ChatsSidebar
           connection={connection}
           state={state}
@@ -1061,6 +1130,8 @@ function Chats({
           setRequestSelection={setRequestSelection}
           favorites={favorites}
           momentNotices={momentNotices}
+          momentFeedStatus={momentFeedStatus}
+          momentsFeedReloadToken={momentsFeedReloadToken}
           contactLabels={contactLabels}
           callController={callController}
           callSplitActive={callSplitActive}
@@ -1216,7 +1287,11 @@ function Chats({
           state={state}
           here={here}
           setAccountMenu={setAccountMenu}
-          switchAccount={switchAccount}
+          openAccount={openAccount}
+          manageAccounts={() => {
+            setSettingsInitialSection("accounts");
+            router.push({ name: "settings", ...here });
+          }}
           addAccount={addAccount}
           addingAccount={addingAccount}
         />
@@ -1231,16 +1306,22 @@ function Chats({
           state={state}
           account={account}
           simulator={simulator}
-          view={view}
           theme={theme}
           setTheme={setTheme}
-          switchAccount={switchAccount}
+          onClose={() => router.up(view)}
+          onOpenAccount={openAccount}
+          onAddAccount={addAccount}
+          addingAccount={addingAccount}
+          onActiveAccountLeft={onActiveAccountLeft}
+          onActiveAccountSignOutPending={onActiveAccountSignOutPending}
           onConnect={onConnect}
           disconnect={disconnect}
           isLocalActive={isLocalActive}
           localHubStatus={localHubStatus}
           focusTroubleshoot={focusTroubleshoot}
+          initialSection={settingsInitialSection}
           supportIssueUrl={supportIssueUrl}
+          canPeekChat={canPeekChat}
         />
       )}
       {supportPrompt.visible && supportPrompt.step && (

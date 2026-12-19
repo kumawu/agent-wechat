@@ -34,6 +34,18 @@ impl CallService {
             .filter_map(|entry| entry.view(account))
             .min_by_key(|offer| s.incoming.entries[&offer.call_id].note.received_at_unix_ms)
     }
+    /// Whether the account has a call, one whose outcome is unknown, a call
+    /// ringing or a group call invitation. Unlike [`CallService::current`], it
+    /// runs no call maintenance and doesn't wait.
+    pub(crate) fn engaged(&self, account: &str) -> bool {
+        let busy = self.lock().map_or(true, |s| {
+            s.call.is_some()
+                || !s.recovered_unknown.is_empty()
+                || self.pending_incoming(&s, account).is_some()
+        });
+        let authority = self.authority(account);
+        busy || !self.backend.conference_invitations(&authority).is_empty()
+    }
     pub(super) fn validate_ready_scope(
         &self,
         s: &State,
@@ -135,6 +147,16 @@ impl CallService {
                 changed = true;
             }
         }
+        if !changed
+            && s.clients.values().any(|peer| {
+                peer.conference_invitations
+                    != self
+                        .backend
+                        .conference_invitations(&self.authority(&peer.account))
+            })
+        {
+            changed = true;
+        }
         changed
     }
     pub(crate) fn ingest_incoming(
@@ -147,7 +169,7 @@ impl CallService {
         }
         let is_cancel = matches!(&note.control.payload, NotificationPayload::Cancel(_));
         if is_cancel {
-            self.ingest_cancel(note);
+            self.ingest_cancel(note, remaining);
             return;
         }
         if !self
@@ -176,11 +198,8 @@ impl CallService {
         }
         self.wake_incoming();
     }
-    fn ingest_cancel(self: &Arc<Self>, note: IncomingNotification) {
+    fn ingest_cancel(self: &Arc<Self>, note: IncomingNotification, remaining: Duration) {
         let NotificationPayload::Cancel(cancel) = &note.control.payload else {
-            return;
-        };
-        let Some(member) = cancel.member_id else {
             return;
         };
         if !note.lease.current()
@@ -192,6 +211,22 @@ impl CallService {
         {
             return;
         }
+        let authority = note.lease.authority().clone();
+        let member = cancel.member_id;
+        let reason = cancel.reason;
+        let note = Arc::new(note);
+        let before = self.backend.conference_invitations(&authority);
+        if !before.is_empty() {
+            self.backend.observe_conference(note.clone(), remaining);
+            if self.backend.conference_invitations(&authority) != before {
+                if let Ok(mut s) = self.lock() {
+                    self.broadcast(&mut s);
+                }
+            }
+        }
+        let Some(member) = member else {
+            return;
+        };
         let Ok(mut s) = self.lock() else {
             return;
         };
@@ -239,7 +274,7 @@ impl CallService {
         let Some(registration) = registration else {
             return;
         };
-        let key = (id, member_revision, member, cancel.reason);
+        let key = (id, member_revision, member, reason);
         if s.incoming.cancellations.contains_key(&key) {
             return;
         }
@@ -252,12 +287,11 @@ impl CallService {
             .cancellations
             .insert(key, Instant::now() + Duration::from_secs(300));
         drop(s);
-        let authority = note.lease.authority().clone();
         if self
             .incoming_cancellations
             .try_send(IncomingCancel {
                 identity: identity.clone(),
-                note: Arc::new(note),
+                note,
                 registration,
                 expires,
             })

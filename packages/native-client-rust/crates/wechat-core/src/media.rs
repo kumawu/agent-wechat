@@ -42,9 +42,12 @@ use discovery::discover;
 mod download;
 #[path = "media_image.rs"]
 pub(crate) mod images;
+#[path = "media_renewal.rs"]
+mod renewal;
 #[cfg(test)]
 use images::{decode_send_image, image_decode_error};
-pub(crate) use images::{fit_jpeg, image_variants};
+pub(crate) use images::{fit_jpeg, image_variants, ImageVariantSizing};
+use renewal::TransferAdmission;
 #[path = "media_identity.rs"]
 mod identity;
 #[path = "media_listing.rs"]
@@ -54,6 +57,9 @@ mod plan_compaction;
 pub(crate) use plan_compaction::plan_bytes;
 #[path = "media_offline_trim.rs"]
 mod offline_trim;
+#[cfg(test)]
+#[path = "media_reply_send_tests.rs"]
+mod reply_send_tests;
 #[path = "media_send.rs"]
 mod send;
 #[path = "media_send_projection.rs"]
@@ -227,7 +233,7 @@ impl Drop for UploadMaterial {
 struct ImageUploadReceipt {
     #[serde(flatten)]
     uploaded: UploadedImage,
-    // The existing CDN carrier also uploads a compact original for standard sends.
+    // Standard sends uploaded before the official recipe also carried a compact original.
     // Keep that operational receipt for readback/recovery, but never advertise or
     // project it as a message asset.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -314,12 +320,12 @@ struct SendPlan {
     voice: Vec<VoicePart>,
     #[serde(default)]
     reuse_completed_upload: Option<CompletedUploadReuse>,
-}
-#[derive(Clone, Copy, Default, Serialize, Deserialize)]
-pub(crate) enum ImageVariantSizing {
-    #[default]
-    Legacy,
-    DownscaleOnly,
+    /// The set this image or video is shown in, when it is an item of a batch sent as a set.
+    #[serde(default)]
+    media_group: Option<wechat_protocol::media_send::MediaGroup>,
+    /// Compact reply reference carried on an outgoing image or video reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    media_quote: Option<wechat_protocol::media_send::MediaQuote>,
 }
 #[derive(Clone, Serialize, Deserialize)]
 struct CompletedUploadReuse {
@@ -429,40 +435,12 @@ fn completed_upload_binding(plan: &SendPlan) -> Result<String> {
 pub(crate) fn digest(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
-fn validate_send_source_sizes(
-    request: &MediaSendRequest,
-    primary: u64,
-    standard: Option<u64>,
-    thumbnail: Option<u64>,
-) -> Result<()> {
-    ensure!(
-        request.kind == MediaKind::Video || request.video_quality.is_none(),
-        codes::INVALID_VIDEO_QUALITY
-    );
-    ensure!(
-        request.kind == MediaKind::Image || request.image_quality.is_none(),
-        codes::INVALID_IMAGE_QUALITY
-    );
-    ensure!(
-        request.kind == MediaKind::Image || standard.is_none(),
-        codes::UNSUPPORTED_STANDARD_VARIANT
-    );
-    ensure!(
-        matches!(request.kind, MediaKind::Image | MediaKind::Video) || thumbnail.is_none(),
-        codes::UNSUPPORTED_THUMBNAIL_VARIANT
-    );
-    ensure!(
-        primary > 0 && primary <= request.kind.max_source_bytes() as u64,
-        codes::SOURCE_SIZE_LIMIT
-    );
-    for size in [standard, thumbnail].into_iter().flatten() {
-        ensure!(
-            size > 0 && size <= MAX_ORDINARY_SOURCE_BYTES as u64,
-            codes::SOURCE_SIZE_LIMIT
-        );
-    }
-    Ok(())
-}
+#[path = "media_send_validation.rs"]
+mod send_validation;
+use send_validation::{validate_send_source_sizes, CheckedMediaSend};
+#[path = "media_batch.rs"]
+mod batch;
+
 fn file_upload_quality(bytes: usize) -> MediaQuality {
     if bytes > wechat_protocol::media::MAX_CDN_TRANSFER_BYTES {
         MediaQuality::LargeFile
@@ -496,7 +474,7 @@ fn initialize_file_upload_ids(plan: &mut SendPlan, source_bytes: usize) -> Resul
 /// ID prefix of the stored previews earlier versions kept as uploads. Previews
 /// are now decoded on request; maintenance deletes these rows.
 const WXGF_PREVIEW_PREFIX: &str = "wxgf-preview-v1_";
-fn media_request_hash(
+pub(crate) fn media_request_hash(
     request: &MediaSendRequest,
     primary: &str,
     standard: Option<&str>,
@@ -510,6 +488,9 @@ fn media_request_hash(
     // Omitted and `standard` are the same request, so only `original` is hashed.
     if request.image_quality == Some(ImageSendQuality::Original) {
         normalized["imageQuality"] = serde_json::to_value(ImageSendQuality::Original)?;
+    }
+    if let Some(quote) = &request.quote {
+        normalized["quote"] = serde_json::to_value(quote)?;
     }
     Ok(digest(&serde_json::to_vec(&normalized)?))
 }
@@ -690,7 +671,7 @@ impl Core {
                 .account_settings(account)?
                 .auto_download_max_bytes,
         ));
-        report_renewal(&mut asset);
+        self.report_renewal(account, &mut asset);
         Ok(asset)
     }
     pub fn media_content(&self, account: &str, id: &str) -> Result<MediaContent> {
@@ -806,6 +787,9 @@ impl Core {
         Ok(public_job(account, &row))
     }
     pub(crate) fn retry_media_job(self: &Arc<Self>, account: &str, id: &str) -> Result<MediaJob> {
+        if self.store.media_job(account, id)?.kind == SEND_BATCH_KIND {
+            return self.retry_media_batch(account, id);
+        }
         let row = self.store.retry_media_job(account, id)?;
         self.spawn_media_worker(account, id);
         Ok(public_job(account, &row))
@@ -1168,10 +1152,27 @@ impl Core {
     ) -> Result<MediaJob> {
         Ok(self.start_media_transfer_owned(account, request)?.0)
     }
+    pub(crate) fn start_automatic_media_transfer(
+        self: &Arc<Self>,
+        account: &str,
+        request: MediaTransferRequest,
+    ) -> Result<MediaJob> {
+        Ok(self
+            .start_media_transfer_inner(account, request, TransferAdmission::Automatic)?
+            .0)
+    }
     pub(crate) fn start_media_transfer_owned(
         self: &Arc<Self>,
         account: &str,
         request: MediaTransferRequest,
+    ) -> Result<(MediaJob, bool)> {
+        self.start_media_transfer_inner(account, request, TransferAdmission::Explicit)
+    }
+    fn start_media_transfer_inner(
+        self: &Arc<Self>,
+        account: &str,
+        request: MediaTransferRequest,
+        admission: TransferAdmission,
     ) -> Result<(MediaJob, bool)> {
         let mut item = None;
         if let Some(id) = &request.asset_id {
@@ -1208,7 +1209,6 @@ impl Core {
             );
         }
         let mut asset = asset;
-        let mut key = format!("download:{}", asset.id);
         let is_channels = self.channels_asset(account, &asset.id)?;
         if is_channels {
             // A Channels video is renewable: when its cached file is gone, or its last transfer
@@ -1231,27 +1231,7 @@ impl Core {
                 )?;
             }
         }
-        if is_channels || renews_failed_download(asset.kind) {
-            while let Ok(previous) = self.store.media_job_by_key(account, &key) {
-                let renewable = if is_channels {
-                    match previous.state.as_str() {
-                        "available" => asset.state != "available",
-                        "failed" | "cancelled" | "expired" => true,
-                        _ => false,
-                    }
-                } else {
-                    // Explicit voice, image or sticker re-download starts a fresh job when the
-                    // prior attempt failed (e.g. after upgrading past a strict HEIC original
-                    // failure, a DNS fix or transient server drift), while keeping cancelled
-                    // jobs respected so automatic downloads do not restart them.
-                    previous.state == "failed"
-                };
-                if !renewable {
-                    break;
-                }
-                key = format!("download:{}:after:{}", asset.id, previous.id);
-            }
-        }
+        let key = self.resolve_download_job_key(account, &asset, is_channels, admission);
         let id = format!("job_{}", uuid::Uuid::new_v4());
         let hash = digest(asset.id.as_bytes());
         let (row, created) = self.store.create_media_job(
@@ -1293,69 +1273,44 @@ impl Core {
         self: &Arc<Self>,
         account: &str,
         key: &str,
-        mut request: MediaSendRequest,
+        request: MediaSendRequest,
+    ) -> Result<MediaJob> {
+        self.send_media_in_group(account, key, request, None, None)
+    }
+    /// Queue one send. An item of a batch sent as a set carries its `media_group`; the first item
+    /// of a replying batch carries its pre-resolved `pre_resolved_quote`.
+    fn send_media_in_group(
+        self: &Arc<Self>,
+        account: &str,
+        key: &str,
+        request: MediaSendRequest,
+        media_group: Option<wechat_protocol::media_send::MediaGroup>,
+        pre_resolved_quote: Option<wechat_protocol::media_send::MediaQuote>,
     ) -> Result<MediaJob> {
         ensure!(
             request.kind == MediaKind::Video || request.video_quality.is_none(),
             codes::INVALID_VIDEO_QUALITY
         );
-        if request.kind == MediaKind::Video {
-            request.video_quality = Some(request.video_quality.unwrap_or_default());
+        self.admit_send_key(account, key)?;
+        let CheckedMediaSend {
+            request,
+            primary_bytes,
+            hash,
+        } = self.check_media_send(account, request)?;
+        let job_key = format!("send:{key}");
+        if let Some(row) = self.store.find_media_job(account, &job_key, &hash)? {
+            return Ok(public_job(account, &row));
         }
-        self.account_state(account)?;
-        if self.store.send_by_key(account, key).is_ok() {
-            bail!(codes::IDEMPOTENCY_CONFLICT);
-        }
-        ensure!(
-            !key.is_empty() && key.len() <= 200 && !key.chars().any(char::is_control),
-            codes::INVALID_MEDIA_IDEMPOTENCY_KEY
-        );
-        ensure!(
-            request.play_seconds.is_none_or(|n| n > 0 && n <= 3600),
-            codes::INVALID_VIDEO_DURATION
-        );
-        ensure!(
-            request.kind == MediaKind::Image || request.standard_source_id.is_none(),
-            codes::UNSUPPORTED_STANDARD_VARIANT
-        );
-        ensure!(
-            matches!(request.kind, MediaKind::Image | MediaKind::Video)
-                || request.thumbnail_source_id.is_none(),
-            codes::UNSUPPORTED_THUMBNAIL_VARIANT
-        );
-        validate_destination(&request.thread_id)?;
-        ensure!(
-            request.kind != MediaKind::Sticker,
-            codes::STICKER_SEND_UNSUPPORTED
-        );
-        // Only the metadata row is read here; the bytes are checked when the
-        // job runs, before any network request.
-        let source = self
-            .store
-            .media_source_metadata(account, &request.source_id)?;
-        let extra_source = |id: &Option<String>| -> Result<Option<OwnedMediaSource>> {
-            id.as_ref()
-                .map(|id| self.store.media_source_metadata(account, id))
-                .transpose()
+        let media_quote = match (pre_resolved_quote, request.quote.as_ref()) {
+            (Some(quote), _) => Some(quote),
+            (None, Some(reference)) => {
+                Some(self.resolve_media_quote(account, &request.thread_id, reference)?)
+            }
+            (None, None) => None,
         };
-        let standard = extra_source(&request.standard_source_id)?;
-        let thumbnail = extra_source(&request.thumbnail_source_id)?;
-        validate_send_source_sizes(
-            &request,
-            source.byte_length,
-            standard.as_ref().map(|source| source.byte_length),
-            thumbnail.as_ref().map(|source| source.byte_length),
-        )?;
-        let hash = media_request_hash(
-            &request,
-            &source.sha256,
-            standard.as_ref().map(|source| source.sha256.as_str()),
-            thumbnail.as_ref().map(|source| source.sha256.as_str()),
-            (request.kind == MediaKind::File).then_some(source.name.as_str()),
-        )?;
         let id = format!("job_{}", uuid::Uuid::new_v4());
         let mut plan = SendPlan {
-            request: request.clone(),
+            request: request.sealed(),
             client_id: format!("aw_{}", uuid::Uuid::new_v4().simple()),
             created_at: wechat_protocol::wire::unix_time()?,
             material: None,
@@ -1370,8 +1325,10 @@ impl Core {
             original_video_material: None,
             voice: vec![],
             reuse_completed_upload: None,
+            media_group,
+            media_quote,
         };
-        initialize_file_upload_ids(&mut plan, source.byte_length as usize)?;
+        initialize_file_upload_ids(&mut plan, primary_bytes as usize)?;
         let payload = self.vault.seal(
             account,
             &format!("media-job:{id}"),
@@ -1380,7 +1337,7 @@ impl Core {
         let (row, new) = self.store.create_media_job(
             account,
             &id,
-            &format!("send:{key}"),
+            &job_key,
             &hash,
             "send",
             &json!({"threadId":request.thread_id,"sourceId":request.source_id,"completedBytes":0}),
@@ -1505,6 +1462,9 @@ impl Core {
     }
     async fn run_media_worker(self: Arc<Self>, account: &str, id: &str) -> Result<()> {
         let kind = self.store.media_job(account, id)?.kind;
+        if kind == SEND_BATCH_KIND {
+            return self.run_media_batch(account, id).await;
+        }
         let incoming = kind == "download";
         let _preparation_permit = if matches!(kind.as_str(), "sticker_prepare" | "sticker_acquire")
         {
@@ -2206,39 +2166,6 @@ fn channels_download_failure(error: &anyhow::Error) -> Option<serde_json::Value>
         "decodedBox": facts.decoded_box,
     }))
 }
-fn cdn_download_failure(error: &anyhow::Error) -> Option<serde_json::Value> {
-    use wechat_protocol::media::{LargeFileDownloadError, SourceEvidence};
-    if let Some(mismatch) = video_representation_mismatch(error) {
-        let evidence = |value: Option<SourceEvidence>| {
-            value.map(|value| {
-                json!({
-                    "matchesAdvertised": value.matches_advertised,
-                    "matchesDelivered": value.matches_delivered,
-                })
-            })
-        };
-        return Some(json!({
-            "kind": "video_representation_mismatch",
-            "advertisedBytes": mismatch.advertised_bytes,
-            "deliveredBytes": mismatch.delivered_bytes,
-            "advertisedDigestMatches": mismatch.advertised_digest_matches,
-            "substituteftype": mismatch.substituted_filetype,
-            "istrans": mismatch.istrans,
-            "videoformat": mismatch.videoformat,
-            "rawfilesize": evidence(mismatch.rawfilesize),
-            "rawfilemd5": evidence(mismatch.rawfilemd5),
-        }));
-    }
-    let failure = error
-        .chain()
-        .find_map(|cause| cause.downcast_ref::<LargeFileDownloadError>())?;
-    Some(match failure {
-        LargeFileDownloadError::UnknownField => json!({"kind":"unknown_field"}),
-        LargeFileDownloadError::FixedControlMismatch { control, actual } => {
-            json!({"kind":"fixed_control_mismatch","field":control.field_name(),"actual":actual})
-        }
-    })
-}
 /// Where a large-file CDN upload stopped: request, block, attempts, server
 /// retries and a fixed cause. No server text, addresses, keys or file data.
 fn cdn_upload_failure(error: &anyhow::Error) -> Option<serde_json::Value> {
@@ -2292,19 +2219,24 @@ fn service_diagnostic(error: &anyhow::Error) -> Option<(&'static str, i32)> {
     }
     None
 }
-pub(crate) fn is_media_auth_rejected(error: &anyhow::Error) -> bool {
-    matches!(
-        service_diagnostic(error),
-        Some((
+pub(super) fn is_auth_rejected_service_diagnostic(stage: &str, code: i32) -> bool {
+    code == wechat_protocol::ServiceRejected::SESSION_REJECTED
+        && matches!(
+            stage,
             "bootstrap"
                 | "authentication"
                 | "voice"
                 | "native_envelope"
                 | "channels_authorization"
-                | "channels_page",
-            -13
-        ))
-    )
+                | "channels_page"
+        )
+}
+pub(super) fn is_transient_http_service_diagnostic(stage: &str, code: i32) -> bool {
+    stage == "http" && matches!(code, 408 | 429 | 500..=599)
+}
+pub(crate) fn is_media_auth_rejected(error: &anyhow::Error) -> bool {
+    service_diagnostic(error)
+        .is_some_and(|(stage, code)| is_auth_rejected_service_diagnostic(stage, code))
 }
 /// Fixed stage and numeric `BaseResponse.Ret` from a sticker RPC rejection.
 /// Never carries raw response bodies, URLs, keys, or account text.
@@ -2395,8 +2327,8 @@ fn profile_failure_diagnostic(error: &anyhow::Error) -> Option<serde_json::Value
 
 #[path = "media_error_codes.rs"]
 mod error_codes;
-use error_codes::classified_chain_codes;
 pub(crate) use error_codes::classify_error;
+use error_codes::{cdn_download_failure, classified_chain_codes};
 fn validate_destination(value: &str) -> Result<()> {
     ensure!(
         !value.is_empty()
@@ -2424,7 +2356,7 @@ fn received_video_variant(
 ) -> Option<MediaVariant> {
     let ordinary = media
         .substituted_filetype
-        .is_none_or(|v| v == quality.filetype());
+        .is_none_or(|v| v == 0 || v == quality.filetype());
     let observed_normal = kind == MediaKind::Video
         && variant == MediaVariant::Normal
         && quality == MediaQuality::Video
@@ -2433,26 +2365,6 @@ fn received_video_variant(
     (ordinary || observed_normal).then_some(variant)
 }
 
-/// Kinds whose failed download is replaced by a fresh job when the download is requested again
-/// (see `start_media_transfer`). A failed asset of these kinds reports `retryable`.
-fn renews_failed_download(kind: MediaKind) -> bool {
-    matches!(
-        kind,
-        MediaKind::Image | MediaKind::Voice | MediaKind::Sticker
-    )
-}
-/// The stored asset mirrors its job's retryability. A new request can still renew a failed
-/// download of a renewable kind, so the API reports it as retryable.
-fn report_renewal(asset: &mut MediaAsset) {
-    if asset.state != "failed" {
-        return;
-    }
-    if asset.favorite_id.is_some() {
-        asset.retryable = favorites::favorite_failure_retryable(asset.reason.as_deref());
-    } else if renews_failed_download(asset.kind) {
-        asset.retryable = true;
-    }
-}
 fn select_asset(mut assets: Vec<MediaAsset>, quality: MediaVariant) -> Result<MediaAsset> {
     if quality != MediaVariant::Best {
         return assets
@@ -2754,6 +2666,9 @@ impl Core {
         row.retryable = false;
         row.data["serverMessageId"] = receipt.server_message_id.clone().into();
         row.data["result"]["nativeReceipt"] = serde_json::to_value(receipt)?;
+        if row.state == "accepted" {
+            row.data["result"]["profileProjection"] = "pending".into();
+        }
         self.store.save_media_job(account, &row)?;
         if row.state == "accepted" && self.project_media_send_receipts(account, id).is_err() {
             let mut row = self.store.media_job(account, id)?;
@@ -3206,6 +3121,9 @@ pub(crate) fn video_thumbnail_file(
 #[cfg(test)]
 #[path = "media_concurrency_tests.rs"]
 mod concurrency_tests;
+#[cfg(test)]
+#[path = "media_download_failure_tests.rs"]
+mod download_failure_tests;
 #[cfg(test)]
 #[path = "media_plan_compaction_tests.rs"]
 mod plan_compaction_tests;
@@ -4152,6 +4070,7 @@ mod tests {
                 duration_ms: None,
                 video_quality: None,
                 image_quality: None,
+                quote: None,
             },
             client_id: "persisted-client-id".into(),
             created_at: 123,
@@ -4167,6 +4086,8 @@ mod tests {
             original_video_material: None,
             voice: vec![],
             reuse_completed_upload: None,
+            media_group: None,
+            media_quote: None,
         }
     }
     pub(super) fn plan_job(core: &Core, id: &str, plan: &SendPlan) {
@@ -4739,6 +4660,7 @@ mod tests {
             duration_ms: None,
             video_quality: None,
             image_quality: None,
+            quote: None,
         };
         let before = media_request_hash(
             &request,
@@ -5304,8 +5226,9 @@ mod tests {
             .write_to(&mut source, image::ImageFormat::Png)
             .unwrap();
         let raw = source.into_inner();
-        let (a, b, c) =
-            image_variants(&raw, None, None, sizing, ImageSendQuality::Standard).unwrap();
+        let (a, b, c) = image_variants(&raw, None, None, sizing, ImageSendQuality::Standard)
+            .unwrap()
+            .parts();
         assert!(image_variants(&a, Some(raw), None, sizing, ImageSendQuality::Standard).is_err());
         assert!(image_variants(
             &a,
@@ -5347,7 +5270,8 @@ mod tests {
             ImageVariantSizing::DownscaleOnly,
             ImageSendQuality::Standard,
         )
-        .unwrap();
+        .unwrap()
+        .parts();
         let original_size = wechat_protocol::media::inspect_image(&original).unwrap();
         assert!(original_size.width <= 422 && original_size.height <= 415);
         PreparedImageUpload::with_material(
@@ -5390,6 +5314,7 @@ mod tests {
             ImageSendQuality::Original,
         )
         .unwrap()
+        .parts()
     }
     #[test]
     fn original_image_quality_sends_a_large_jpeg_unchanged() {
@@ -5411,7 +5336,8 @@ mod tests {
             ImageVariantSizing::DownscaleOnly,
             ImageSendQuality::Standard,
         )
-        .unwrap();
+        .unwrap()
+        .parts();
         assert!(compact.len() <= 65520 && compact != source);
     }
     #[test]
@@ -5481,7 +5407,8 @@ mod tests {
             plan.image_variant_sizing,
             ImageSendQuality::Standard,
         )
-        .unwrap();
+        .unwrap()
+        .parts();
         for (bytes, dimensions) in [
             (&original, (1280, 960)),
             (&standard, (640, 480)),
@@ -5510,7 +5437,8 @@ mod tests {
                 ImageVariantSizing::DownscaleOnly,
                 ImageSendQuality::Standard,
             )
-            .unwrap();
+            .unwrap()
+            .parts();
             for (bytes, edge) in [(&original, 1280), (&standard, 640), (&thumbnail, 160)] {
                 let inspected = wechat_protocol::media::inspect_image(bytes).unwrap();
                 assert!(inspected.width <= edge && inspected.height <= edge);
@@ -5567,7 +5495,8 @@ mod tests {
             ImageVariantSizing::DownscaleOnly,
             ImageSendQuality::Standard,
         )
-        .unwrap();
+        .unwrap()
+        .parts();
         wechat_protocol::media::inspect_image(&original).unwrap();
     }
     #[test]
@@ -5584,7 +5513,8 @@ mod tests {
             ImageVariantSizing::DownscaleOnly,
             ImageSendQuality::Standard,
         )
-        .unwrap();
+        .unwrap()
+        .parts();
         assert_eq!(source, original);
         for variant in [&standard, &thumbnail] {
             let size = wechat_protocol::media::inspect_image(variant).unwrap();
@@ -6562,6 +6492,13 @@ mod tests {
             fn upload_image(
                 &self,
                 _prepared: &wechat_protocol::media::PreparedImageUpload,
+                _progress: crate::upstream::media::Progress<'_>,
+            ) -> Result<wechat_protocol::media::UploadedImage> {
+                bail!(codes::UNSUPPORTED_SIMULATOR_OPERATION)
+            }
+            fn upload_standard_image(
+                &self,
+                _prepared: &wechat_protocol::media::PreparedStandardImageUpload,
                 _progress: crate::upstream::media::Progress<'_>,
             ) -> Result<wechat_protocol::media::UploadedImage> {
                 bail!(codes::UNSUPPORTED_SIMULATOR_OPERATION)

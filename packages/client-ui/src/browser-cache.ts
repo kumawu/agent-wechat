@@ -21,7 +21,7 @@ export type AccountSnapshot = {
 };
 export type ViewState = {
   thread?: string;
-  section?: "chats" | "contacts" | "favorites" | "moments";
+  section?: "chats" | "contacts" | "favorites" | "moments" | "me";
   categories?: ConversationCategory[];
   filter?: "all" | "unread" | "groups";
 };
@@ -495,6 +495,16 @@ export class BrowserCache {
         }
       });
     });
+  }
+  deleteBlob(kind: BlobStore, account: string, id: string) {
+    const key = this.key(account, id);
+    const metaName = metaStore(kind);
+    void this.enqueue(() =>
+      this.transaction([kind, metaName], "readwrite", (tx) => {
+        tx.objectStore(kind).delete(key);
+        tx.objectStore(metaName).delete(key);
+      }),
+    );
   }
   invalidateMessage(account: string, message: string) {
     void this.enqueue(() =>

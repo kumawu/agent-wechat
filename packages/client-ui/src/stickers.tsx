@@ -6,6 +6,7 @@ import type {
   MediaAsset,
   NativeWeChatClient,
   PreparedSticker,
+  QuoteSendReference,
   StickerPack,
   StickerPackSticker,
   StickerSendSource,
@@ -14,7 +15,9 @@ import { NativeApiError } from "@agent-wechat/shared";
 import type { Connection } from "./connection.ts";
 import { readableError } from "./session.ts";
 import { t } from "./i18n.ts";
-import { Button, Icon } from "./ui.tsx";
+import { Button, CloseButton, Icon } from "./ui.tsx";
+import { Dialog } from "./primitives/dialog.tsx";
+import { ModalHeader } from "./primitives/modal-header.tsx";
 import { StickerJobError, waitStickerJob } from "./sticker-jobs.ts";
 import { loadStickerPreview, loadStickerTileAsset } from "./sticker-tile-media.ts";
 import {
@@ -40,7 +43,17 @@ import {
 import "./stickers.css";
 export { waitStickerJob } from "./sticker-jobs.ts";
 
-export type StickerDraft = { source: StickerSendSource; asset: MediaAsset; label: string; key: string; jobId?: string; busy?: boolean; error?: string };
+export type StickerDraft = {
+  source: StickerSendSource;
+  asset: MediaAsset;
+  label: string;
+  key: string;
+  jobId?: string;
+  attemptedQuote?: QuoteSendReference | null;
+  attemptedQuoteLabel?: string;
+  busy?: boolean;
+  error?: string;
+};
 
 /** Authenticated bytes become a local image URL, never a token-bearing URL. */
 export function StickerImage({
@@ -189,19 +202,24 @@ export function StickerDraftPreview({
   connection,
   account,
   draft,
+  mismatch,
   remove,
 }: {
   connection: Connection;
   account: string;
   draft: StickerDraft;
+  mismatch?: string | null;
   remove: () => void;
 }) {
+  const alert = mismatch || draft.error;
+  const boundNote = !mismatch && draft.attemptedQuote && draft.attemptedQuoteLabel ? t("stickers.boundToReply", { target: draft.attemptedQuoteLabel }) : null;
   return (
     <section className="sticker-draft" aria-label={t("stickers.draft")}>
       <StickerImage client={connection.session.client} account={account} asset={draft.asset} label={draft.label} />
       <span>
         {draft.busy ? t("stickers.sending") : t("stickers.readyToSend")}
-        {draft.error && <small role="alert">{draft.error}</small>}
+        {boundNote && <small className="sticker-draft-note">{boundNote}</small>}
+        {alert && <small role="alert">{alert}</small>}
       </span>
       <Button icon="close" label={t("stickers.discardDraft")} disabled={draft.busy} onClick={remove} />
     </section>
@@ -874,28 +892,32 @@ export function StickerPicker({ connection, account, enabled, stage }: Props) {
                 </button>
                 {edit && (
                   <>
-                    <button
+                    <CloseButton
+                      size="xs"
+                      shape="circle"
+                      variant="surface"
                       className="sticker-remove"
-                      aria-label={t("stickers.removeItem", { index: index + 1 })}
+                      label={t("stickers.removeItem", { index: index + 1 })}
+                      title={false}
                       disabled={busy}
                       onClick={() => void remove(item.id)}
-                    >
-                      ×
-                    </button>
+                    />
                     <div className="sticker-keyboard-move">
                       <button
+                        type="button"
                         disabled={busy || index === 0}
                         aria-label={t("stickers.moveEarlier", { index: index + 1 })}
                         onClick={() => void move(item.id, index > 1 ? saved.items[index - 2].id : null)}
                       >
-                        ←
+                        <Icon name="back" />
                       </button>
                       <button
+                        type="button"
                         disabled={busy || index === saved.items.length - 1}
                         aria-label={t("stickers.moveLater", { index: index + 1 })}
                         onClick={() => void move(item.id, saved.items[index + 1].id)}
                       >
-                        →
+                        <Icon name="chevron" />
                       </button>
                     </div>
                   </>
@@ -985,20 +1007,15 @@ export function StickerPicker({ connection, account, enabled, stage }: Props) {
             setDetail(null);
           }}
         >
-          <header>
-            <div>
-              <h2>{detail?.name || t("stickers.browsePacks")}</h2>
-              {detail && <p>{detail.description}</p>}
-            </div>
-            <Button
-              icon="close"
-              label={t("stickers.close")}
-              onClick={() => {
-                setBrowser(null);
-                setDetail(null);
-              }}
-            />
-          </header>
+          <ModalHeader
+            title={detail?.name || t("stickers.browsePacks")}
+            subtitle={detail?.description || undefined}
+            onClose={() => {
+              setBrowser(null);
+              setDetail(null);
+            }}
+            closeLabel={t("stickers.close")}
+          />
           {detail ? (
             <>
               <div className="sticker-detail-cover">
@@ -1094,18 +1111,19 @@ export function StickerPicker({ connection, account, enabled, stage }: Props) {
         <StickerModal
           className="sticker-import-modal"
           label={t("stickers.addToSaved")}
+          closeDisabled={busy}
           close={() => {
             if (!busy) closeImports();
           }}
           onDrop={drop}
         >
-          <header>
-            <div>
-              <h2>{t("stickers.addToSaved")}</h2>
-              <p>{t("stickers.importHint")}</p>
-            </div>
-            <Button icon="close" label={t("stickers.close")} disabled={busy} onClick={() => closeImports()} />
-          </header>
+          <ModalHeader
+            title={t("stickers.addToSaved")}
+            subtitle={t("stickers.importHint")}
+            onClose={() => closeImports()}
+            closeLabel={t("stickers.close")}
+            closeDisabled={busy}
+          />
           <div className="sticker-import-list">
             {imports.map((item) => (
               <StickerImportRow
@@ -1352,33 +1370,26 @@ function StickerSlider({ id, label, min, max, step = 1, value, text, valueText, 
 function StickerModal({
   label,
   close,
+  closeDisabled = false,
   children,
   onDrop,
   className,
 }: {
   label: string;
   close: () => void;
+  closeDisabled?: boolean;
   children: React.ReactNode;
   onDrop?: (event: DragEvent) => void;
   className?: string;
 }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    ref.current?.showModal();
-    return () => ref.current?.close();
-  }, []);
-  return createPortal(
-    <dialog
-      ref={ref}
+  return (
+    <Dialog
       className={`sticker-modal${className ? ` ${className}` : ""}`}
-      aria-label={label}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
+      size="lg"
+      padded={false}
+      label={label}
+      closeDisabled={closeDisabled}
+      onClose={close}
       onDragOver={(event) => {
         if (onDrop) {
           event.preventDefault();
@@ -1388,7 +1399,6 @@ function StickerModal({
       onDrop={onDrop}
     >
       <div className="sticker-modal-body">{children}</div>
-    </dialog>,
-    document.body,
+    </Dialog>
   );
 }

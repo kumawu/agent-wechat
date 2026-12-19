@@ -1,5 +1,39 @@
 # @agent-wechat/wechat
 
+## 4.12.0
+
+## 4.11.1
+
+## 4.11.0
+
+## 4.10.1
+
+## 4.10.0
+
+## 4.9.0
+
+### Minor Changes
+
+- [#1293](https://github.com/thisnick/agent-wechat/pull/1293) [`53c9a54`](https://github.com/thisnick/agent-wechat/commit/53c9a5499049413e90e5715c59633c765f738681) Thanks [@thisnick](https://github.com/thisnick)! - Support replying to a saved message with photos, videos, voice notes, photo/video batches and Saved stickers in OpenClaw. When `replyTo` is set on a photo, video, voice note or multi-item photo/video batch send, the media send carries the quote (on the first item for photo/video batches and multi-voice sends) and any follow-up text is sent unquoted; plain file attachments send unquoted and place the quote on accompanying text (or refuse when no text is provided). The owner `sticker` action accepts `replyTo` for Saved sticker replies while continuing to refuse text or media alongside a sticker.
+
+### Patch Changes
+
+- [#1286](https://github.com/thisnick/agent-wechat/pull/1286) [`621af7e`](https://github.com/thisnick/agent-wechat/commit/621af7e8baab36b157545e7125451180c8c98e95) Thanks [@thisnick](https://github.com/thisnick)! - Show who a sticker, photo, voice note or video replies to when the original is in the same chat. The message's `quote` names the original's sender and type, without its content, and the OpenClaw agent is told which message the reply answers. Thanks @muzi-xiaoren.
+
+- [#1284](https://github.com/thisnick/agent-wechat/pull/1284) [`7cf85d8`](https://github.com/thisnick/agent-wechat/commit/7cf85d803c183df12a0930f627850b02bee6aea3) Thanks [@thisnick](https://github.com/thisnick)! - Keep still PNG stickers as PNG when preparing them, so soft transparent edges survive. Preparation removes metadata such as text, EXIF and color profiles, encodes a resized PNG again, and converts to GIF only when the PNG would be over 1 MiB. Animated PNGs are refused instead of being flattened to one frame. OpenClaw downloads a prepared PNG with a `.png` extension. `wechat-media` adds `prepare_sticker_file_keeping_png`. Thanks @muzi-xiaoren and @HypoxanthineOvO.
+
+## 4.8.0
+
+### Minor Changes
+
+- [#1272](https://github.com/thisnick/agent-wechat/pull/1272) [`cfbadc3`](https://github.com/thisnick/agent-wechat/commit/cfbadc316a9294a1fb19856a9e365b28e0e04026) Thanks [@thisnick](https://github.com/thisnick)! - Add outbound WeChat typing and voice-recording indicators across `wechat-protocol`, the daemon HTTP API (`PUT /v1/accounts/{a}/threads/{id}/typing`), the TypeScript SDK (`setThreadTyping`), `wx chats typing`, the desktop composer, and the OpenClaw channel plugin (matching OpenClaw's WhatsApp typing lifecycle).
+
+### Patch Changes
+
+- [#1259](https://github.com/thisnick/agent-wechat/pull/1259) [`1d3d883`](https://github.com/thisnick/agent-wechat/commit/1d3d883e7ecb7817665261c17a9bac451a710993) Thanks [@thisnick](https://github.com/thisnick)! - Validate the OpenClaw integration against OpenClaw 2026.12.11. On that version, a read-only call or conference consultation is shown the agent's full tool list, but OpenClaw refuses to run any tool outside the read-only set.
+
+## 4.7.2
+
 ## 4.7.1
 
 ## 4.7.0

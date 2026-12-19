@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Gift } from "lucide-react";
 import type { RedPacketDetail, RedPacketOpenResult, RedPacketView } from "@agent-wechat/shared";
 import { HubAvatar } from "./avatars.tsx";
 import type { Connection } from "./connection.ts";
 import { emojiText } from "./emoji-text.ts";
 import { t } from "./i18n.ts";
+import { Dialog } from "./primitives/dialog.tsx";
+import { Spinner } from "./primitives/spinner.tsx";
 import { canRetryRedPacket, formatClaimTime, formatFen, type RedPacketProblem, RedPacketViewer } from "./red-packet.ts";
-import { Avatar, Icon } from "./ui.tsx";
+import { Avatar, CloseButton } from "./ui.tsx";
 import "./red-packet-dialog.css";
 
 function problemText(problem: RedPacketProblem): string {
@@ -94,9 +95,7 @@ function RedPacketCover({
   const greeting = view.wishing?.trim() || fallbackGreeting;
   return (
     <div className="red-packet-cover">
-      <button type="button" className="red-packet-close" aria-label={t("contactsUi.close")} onClick={close}>
-        <Icon name="close" />
-      </button>
+      <CloseButton shape="circle" className="red-packet-close" label={t("contactsUi.close")} title={false} onClick={close} />
       <div className="red-packet-cover-top">
         <SenderHeader connection={connection} account={account} senderName={senderName} senderUsername={view.senderUsername} />
         <p className="red-packet-wishing">{emojiText(greeting)}</p>
@@ -112,7 +111,7 @@ function RedPacketCover({
             aria-label={t("redPacket.openButton")}
             onClick={onOpen}
           >
-            {opening ? <span className="media-spinner" /> : <span>{t("redPacket.openSeal")}</span>}
+            {opening ? <Spinner size="md" /> : <span>{t("redPacket.openSeal")}</span>}
           </button>
         )}
         {openResult?.outcome === "refused" && (
@@ -191,15 +190,19 @@ function RedPacketDetailView({
   return (
     <div className="red-packet-detail">
       <div className="red-packet-detail-hero">
-        <button type="button" className="red-packet-close" aria-label={t("contactsUi.close")} onClick={close}>
-          <Icon name="close" />
-        </button>
+        <CloseButton shape="circle" className="red-packet-close" label={t("contactsUi.close")} title={false} onClick={close} />
         <SenderHeader connection={connection} account={account} senderName={senderName} senderUsername={view.senderUsername} />
         <p className="red-packet-detail-wishing">{emojiText(greeting)}</p>
         {view.canOpen && (
           <div className="red-packet-detail-actions">
-            <button type="button" className="red-packet-detail-open-btn" disabled={opening || loadingMore} onClick={onOpen}>
-              {opening ? <span className="media-spinner" /> : <span>{t("redPacket.openButton")}</span>}
+            <button
+              type="button"
+              className="red-packet-detail-open-btn"
+              disabled={opening || loadingMore}
+              aria-label={t("redPacket.openButton")}
+              onClick={onOpen}
+            >
+              {opening ? <Spinner size="xs" /> : <span>{t("redPacket.openButton")}</span>}
             </button>
             <button type="button" className="red-packet-link-btn" disabled={opening} onClick={onBack}>
               {t("redPacket.backToCover")}
@@ -266,8 +269,6 @@ export function RedPacketDialog({
   fallbackGreeting?: string | null;
   close: () => void;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const backdropDown = useRef(false);
   const [viewer] = useState(() => new RedPacketViewer(connection.session.client, { accountId: account, messageId }));
   const state = useSyncExternalStore(viewer.subscribe, viewer.snapshot);
   const greeting = fallbackGreeting?.trim() || t("messageSummary.redPacket");
@@ -277,42 +278,16 @@ export function RedPacketDialog({
     return () => viewer.close();
   }, [viewer]);
 
-  useEffect(() => {
-    const target = dialog.current;
-    const focused = document.activeElement;
-    if (target && !target.open) target.showModal();
-    return () => {
-      if (target?.open) target.close();
-      if (focused instanceof HTMLElement && focused.isConnected) focused.focus();
-    };
-  }, []);
-
   const title = state.status === "ready" ? state.view.wishing?.trim() || greeting : greeting;
 
-  return createPortal(
-    <dialog
-      ref={dialog}
+  return (
+    <Dialog
       className="red-packet-dialog"
-      aria-label={t("redPacket.dialogLabel", { title })}
-      aria-busy={state.status === "loading" || (state.status === "ready" && (state.opening || state.loadingDetail || state.loadingMore))}
-      onCancel={(event) => {
-        event.preventDefault();
-        close();
-      }}
+      size="sm"
+      padded={false}
+      label={t("redPacket.dialogLabel", { title })}
+      busy={state.status === "loading" || (state.status === "ready" && (state.opening || state.loadingDetail || state.loadingMore))}
       onClose={close}
-      onWheel={(event) => event.stopPropagation()}
-      onKeyDown={(event) => event.stopPropagation()}
-      onPointerDown={(event) => {
-        event.stopPropagation();
-        backdropDown.current = event.target === event.currentTarget;
-      }}
-      onClick={(event) => {
-        if (backdropDown.current && event.target === event.currentTarget) close();
-        backdropDown.current = false;
-      }}
-      onTouchStart={(event) => event.stopPropagation()}
-      onTouchMove={(event) => event.stopPropagation()}
-      onTouchEnd={(event) => event.stopPropagation()}
     >
       {state.status === "ready" && state.viewingDetail && state.view.detail ? (
         <RedPacketDetailView
@@ -347,9 +322,7 @@ export function RedPacketDialog({
         />
       ) : state.status === "failed" ? (
         <div className="red-packet-status" role="alert">
-          <button type="button" className="red-packet-close is-dark" aria-label={t("contactsUi.close")} onClick={close}>
-            <Icon name="close" />
-          </button>
+          <CloseButton shape="circle" className="red-packet-close is-dark" label={t("contactsUi.close")} title={false} onClick={close} />
           <span className="red-packet-status-icon" aria-hidden="true">
             <Gift size={24} />
           </span>
@@ -363,15 +336,12 @@ export function RedPacketDialog({
         </div>
       ) : (
         <div className="red-packet-status" role="status">
-          <button type="button" className="red-packet-close is-dark" aria-label={t("contactsUi.close")} onClick={close}>
-            <Icon name="close" />
-          </button>
-          <span className="media-spinner" />
+          <CloseButton shape="circle" className="red-packet-close is-dark" label={t("contactsUi.close")} title={false} onClick={close} />
+          <Spinner size="md" />
           <strong>{emojiText(greeting)}</strong>
           <p>{t("redPacket.loading")}</p>
         </div>
       )}
-    </dialog>,
-    document.body,
+    </Dialog>
   );
 }

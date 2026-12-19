@@ -72,16 +72,71 @@ impl AsyncPushConnection {
         finish_push_exchange(exchange, &state, result)
     }
 
+    /// Send a one-way typing or voice-recording indicator frame (`cmdId = 636`)
+    /// on this long link without awaiting a reply.
+    pub async fn send_typing(
+        &mut self,
+        status: crate::typing::TypingStatus,
+        receiver: &str,
+        ticket: &[u8],
+    ) -> Result<u32> {
+        let (exchange, state) = begin_push_request(&self.client, self.credential_generation)?;
+        let seq = self
+            .clock
+            .unix_time_secs()
+            .map_err(|error| error.context(NativeRequestNotSubmitted))?;
+        let payload = crate::typing::encode_typing_send(&state, seq, status, receiver, ticket)
+            .map_err(|error| error.context(NativeRequestNotSubmitted))?;
+        let result = self
+            .connection
+            .send_one_way_guarded(crate::typing::SEND_COMMAND, &payload, || {
+                exchange
+                    .check()
+                    .map_err(|error| error.context(NativeRequestNotSubmitted))
+            })
+            .await;
+        finish_push_exchange(exchange, &state, result)
+    }
+
     /// Submit one journaled sticker probe or byte continuation on this long
     /// link, returning raw bytes for durable retention before validating.
     pub async fn send_sticker_chunk_raw(
         &mut self,
         chunk: &crate::sticker_send::StickerSendChunk<'_>,
     ) -> Result<Vec<u8>> {
+        self.send_sticker_chunk_raw_with_size(
+            chunk,
+            crate::sticker_send::StickerChunkSize::Standard,
+        )
+        .await
+    }
+
+    /// Submit one journaled sticker probe or byte continuation on this long
+    /// link, encoded with `size`. Retain the raw reply before validating it
+    /// with the same size's `decode_acknowledgement`.
+    pub async fn send_sticker_chunk_raw_with_size(
+        &mut self,
+        chunk: &crate::sticker_send::StickerSendChunk<'_>,
+        size: crate::sticker_send::StickerChunkSize,
+    ) -> Result<Vec<u8>> {
+        self.send_sticker_chunk_with_quote_raw(chunk, size, None)
+            .await
+    }
+
+    /// Submit one journaled sticker probe or byte continuation on this long
+    /// link, encoded with `size` and optionally carrying a compact reply
+    /// reference. Retain the raw reply before validating it with the same
+    /// size's `decode_acknowledgement`.
+    pub async fn send_sticker_chunk_with_quote_raw(
+        &mut self,
+        chunk: &crate::sticker_send::StickerSendChunk<'_>,
+        size: crate::sticker_send::StickerChunkSize,
+        quote: Option<crate::media_send::MediaQuote>,
+    ) -> Result<Vec<u8>> {
         let (exchange, mut state) = begin_push_request(&self.client, self.credential_generation)?;
         let result = self
             .connection
-            .sticker_chunk_guarded(&mut state, chunk, || {
+            .sticker_chunk_guarded(&mut state, chunk, size, quote, || {
                 exchange
                     .check()
                     .map_err(|error| error.context(NativeRequestNotSubmitted))

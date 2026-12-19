@@ -18,6 +18,7 @@
 // exists to check behavior, such as a retry or a sync, never for one whose point is how
 // a state looks.
 import { ACCOUNT, SPARE } from "./accounts.mjs";
+import { accessKeysScenes } from "./access-keys-scenes.mjs";
 import { appMessageScenes } from "./app-message-scenes.mjs";
 import { articleScenes } from "./article-scenes.mjs";
 import { CRASHED_HUB_SETTINGS, LEFTOVER_HUB_SETTINGS, OFFICIAL_CONFLICT_HUB_SETTINGS, STOPPED_HUB_SETTINGS, desktopBridge } from "./desktop.mjs";
@@ -34,8 +35,11 @@ import { redPacketScenes } from "./red-packet-scenes.mjs";
 import { groupExtrasScenes } from "./group-extras-scenes.mjs";
 import { foldScenes } from "./fold-scenes.mjs";
 import { favoritesScenes } from "./favorites-scenes.mjs";
+import { mediaGroupScenes } from "./media-group-scenes.mjs";
+import { mediaReplyScenes } from "./media-reply-scenes.mjs";
+import { meScenes } from "./me-scenes.mjs";
 import { momentsScenes } from "./moments-scenes.mjs";
-import { FIXED_TIME, expectDirectHeaderLayout, row, standardWorld, viewports } from "./shared.mjs";
+import { FIXED_TIME, assertLightboxCentered, expectDirectHeaderLayout, row, standardWorld, viewports } from "./shared.mjs";
 import { patScenes } from "./pat-scenes.mjs";
 import { stickerScenes } from "./sticker-scenes.mjs";
 
@@ -424,7 +428,7 @@ export const scenes = [
       const tray = page.getByRole("region", { name: "Staged attachments" });
       await expect(tray.getByText("2 attachments")).toBeVisible();
       await expect(tray.getByRole("img", { name: "Staged image" })).toBeVisible();
-      // Settling waits for images, not videos: wait for the first frame to show.
+      // Wait for the staged video's first frame before checking the Original toggle.
       await expect.poll(() => tray.locator("video").evaluate((video) => video.readyState)).toBeGreaterThanOrEqual(2);
       const original = tray.getByRole("checkbox", { name: "Original media quality" });
       await expect(original).not.toBeChecked();
@@ -615,6 +619,13 @@ export const scenes = [
       await expect(viewer).toBeVisible();
       await expect(viewer.locator("img").first()).toBeVisible();
     },
+    actions: async ({ page, expect }) => {
+      const viewer = page.getByRole("dialog", { name: "Media viewer" });
+      const img = viewer.locator(".photo-viewer-body img.media-preview");
+      await expect(img).toBeVisible();
+      await expect.poll(() => img.evaluate((el) => el.complete && el.naturalWidth > 0)).toBe(true);
+      await assertLightboxCentered(viewer, img, expect);
+    },
   },
   {
     name: "channels-video-cards",
@@ -782,16 +793,81 @@ export const scenes = [
   {
     name: "settings",
     route: "settings",
-    description: "Settings for the app, the hub and the signed-in account.",
+    description: "Settings dialog on the General tab with display, call preferences and support links.",
     viewports: ["desktop", "narrow"],
     setup: standardWorld,
     target: () => ({ account: ACCOUNT.id }),
     ready: async ({ page, expect }) => {
       await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+      await expect(page.getByRole("slider", { name: "Chat font size" })).toBeVisible();
+      await expect(page.getByRole("switch", { name: "Camera preview before video calls" })).toBeVisible();
+    },
+    // The hub address carries the scenes server's port in the rail context.
+    mask: (page) => [page.getByText(/^http:\/\/127\.0\.0\.1:\d+$/)],
+  },
+  {
+    name: "chat-font-size-large",
+    route: "chat",
+    description: "Group conversation rendered at the Largest (20px) chat font size across desktop, narrow and compact viewports.",
+    viewports: ["desktop", "narrow", "compact"],
+    setup: standardWorld,
+    prepare: async ({ page }) => {
+      await page.addInitScript(() => {
+        localStorage.setItem("agentwechat-chat-font-size", "xxlarge");
+      });
+    },
+    target: (world) => ({ account: ACCOUNT.id, thread: world.group }),
+    ready: async ({ page, expect }) => {
+      await expect(page.locator("html")).toHaveAttribute("data-chat-font-size", "xxlarge");
+      await expect(page.getByText("I can take my car, it fits four")).toBeVisible();
+      await expect
+        .poll(() =>
+          page
+            .locator(".messages .bubble")
+            .first()
+            .evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize)),
+        )
+        .toBe(20);
+    },
+  },
+  {
+    name: "settings-accounts",
+    route: "settings",
+    description: "Settings dialog on the Accounts tab with multiple hub accounts and scoped settings.",
+    viewports: ["desktop", "narrow"],
+    setup: async (sim) => {
+      const world = await standardWorld(sim);
+      await sim.addAccount(SPARE);
+      return world;
+    },
+    target: () => ({ account: ACCOUNT.id }),
+    ready: async ({ page, expect }) => {
+      await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+    },
+    actions: async ({ page, expect }) => {
+      await page.getByRole("tab", { name: /^Accounts/ }).click();
+      await expect(page.getByText(SPARE.alias)).toBeVisible();
       await expect(page.getByText("Automatic downloads")).toBeVisible();
     },
-    // The hub address carries the scenes server's port, and the cache totals depend on what was opened.
+    // The hub address carries the scenes server's port, and cache totals depend on what was opened.
     mask: (page) => [page.getByText(/^http:\/\/127\.0\.0\.1:\d+$/), page.locator(".cache-usage")],
+  },
+  {
+    name: "settings-hubs",
+    route: "settings",
+    description: "Settings dialog on the Hubs tab showing the active hub connection and switch controls.",
+    viewports: ["desktop", "narrow"],
+    setup: standardWorld,
+    target: () => ({ account: ACCOUNT.id }),
+    ready: async ({ page, expect }) => {
+      await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
+    },
+    actions: async ({ page, expect }) => {
+      await page.getByRole("tab", { name: /^Hubs/ }).click();
+      await expect(page.getByRole("button", { name: "Switch hub" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Connect hub" })).toBeVisible();
+    },
+    mask: (page) => [page.getByText(/^http:\/\/127\.0\.0\.1:\d+$/)],
   },
   {
     name: "hub-picker",
@@ -847,7 +923,7 @@ export const scenes = [
     actions: async ({ page, expect }) => {
       await page.getByRole("button", { name: "Desktop settings" }).click();
       await expect(page.getByRole("heading", { name: "Desktop settings" })).toBeVisible();
-      await expect(page.getByRole("checkbox", { name: "Keep this device’s hub running" })).toBeVisible();
+      await expect(page.getByRole("switch", { name: "Keep this device’s hub running" })).toBeVisible();
       await expect(page.getByRole("button", { name: "Stop leftover hub" })).toBeVisible();
     },
   },
@@ -1359,4 +1435,8 @@ export const scenes = [
   ...contactDetailsScenes,
   ...favoritesScenes,
   ...redPacketScenes,
+  ...mediaGroupScenes,
+  ...mediaReplyScenes,
+  ...meScenes,
+  ...accessKeysScenes,
 ];

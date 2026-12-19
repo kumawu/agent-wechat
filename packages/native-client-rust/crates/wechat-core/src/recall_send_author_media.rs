@@ -159,6 +159,7 @@ mod tests {
                 duration_ms: None,
                 video_quality: None,
                 image_quality: None,
+                quote: None,
             },
             client_id: "synthetic-client".into(),
             created_at: 123,
@@ -174,6 +175,8 @@ mod tests {
             original_video_material: None,
             voice: vec![],
             reuse_completed_upload: None,
+            media_group: None,
+            media_quote: None,
         };
         (temporary, store, core, message, plan)
     }

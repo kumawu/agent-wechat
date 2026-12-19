@@ -1,11 +1,11 @@
-.download-dialog {
+dialog.ui-dialog.download-dialog[open] {
   display: flex;
   flex-direction: column;
   gap: 12px;
   width: min(460px, calc(100vw - 24px));
 }
 
-.download-dialog .contact-request-heading {
+.download-dialog > .modal-header {
   margin-bottom: 2px;
 }
 

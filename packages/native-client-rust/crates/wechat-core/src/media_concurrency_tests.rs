@@ -7,7 +7,7 @@ pub(super) struct PausedDownloads {
     starts: std::sync::mpsc::Sender<String>,
     release: Arc<(Mutex<bool>, Condvar)>,
     count: Arc<AtomicUsize>,
-    video_reply: Mutex<Option<Vec<u8>>>,
+    pub(super) video_reply: Mutex<Option<Vec<u8>>>,
     channels_count: AtomicUsize,
     channels_replies: Mutex<Vec<std::result::Result<Vec<u8>, String>>>,
     channels_stream_body: Mutex<Option<Vec<u8>>>,
@@ -229,6 +229,13 @@ impl MediaTransport for PausedCdn {
     fn upload_image(
         &self,
         _: &PreparedImageUpload,
+        _: crate::upstream::media::Progress<'_>,
+    ) -> Result<UploadedImage> {
+        bail!("unexpected upload")
+    }
+    fn upload_standard_image(
+        &self,
+        _: &wechat_protocol::media::PreparedStandardImageUpload,
         _: crate::upstream::media::Progress<'_>,
     ) -> Result<UploadedImage> {
         bail!("unexpected upload")
