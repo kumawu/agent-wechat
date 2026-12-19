@@ -1045,6 +1045,7 @@ impl Core {
                 .login_worker(worker_op.clone(), request, cancel, logout_epoch)
                 .await;
             if let Err(error) = outcome {
+                crate::serve_diagnostics::record(&core.store.root, "runtime:login_worker", &error);
                 let _ = core.progress(&worker_op, "failed", login_failure_result(&error));
             }
             let _ = core

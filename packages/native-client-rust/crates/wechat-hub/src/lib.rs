@@ -30,6 +30,8 @@
 //! from any async context. One backend at a time can use a data folder, whether it
 //! runs in your program or as `wx serve`.
 
+mod diagnostic_listener;
+
 use anyhow::{anyhow, ensure, Context, Result};
 use axum_server::tls_rustls::RustlsConfig;
 use std::{
@@ -375,7 +377,23 @@ async fn serve(
             core.shutdown_gracefully().await;
         }
     };
-    let local = axum::serve(listener, router.clone()).with_graceful_shutdown(signal);
+    let root = Arc::new(core.store.root.clone());
+    let local_router = router.clone();
+    let local = async move {
+        if diagnostic_listener::enabled(&root) {
+            let listener = diagnostic_listener::Listener {
+                inner: listener,
+                root,
+            };
+            axum::serve(listener, local_router)
+                .with_graceful_shutdown(signal)
+                .await
+        } else {
+            axum::serve(listener, local_router)
+                .with_graceful_shutdown(signal)
+                .await
+        }
+    };
     let served: Result<()> = async {
         let Some((socket, tls)) = network else {
             return Ok(local.await?);

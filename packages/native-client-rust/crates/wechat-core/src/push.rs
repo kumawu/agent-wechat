@@ -89,6 +89,7 @@ impl Core {
                         backoff = 1;
                     }
                     if let Err(error) = result {
+                        crate::serve_diagnostics::record(&core.store.root, "push:session", &error);
                         if core.push_allowed(&account).unwrap_or(false) {
                             let _ = core.store.append_event_once(&account,
                                 &format!("push:reconnecting:{}", wechat_store::unix_seconds() / 60),

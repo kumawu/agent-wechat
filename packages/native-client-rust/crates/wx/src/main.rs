@@ -1145,6 +1145,8 @@ fn private_output(path: &Path, bytes: &[u8]) -> Result<()> {
 }
 #[tokio::main]
 async fn main() {
+    // GUI/launchd starts inherit a soft open-file limit of 256 on macOS.
+    let _ = wechat_platform::raise_nofile_limit();
     let _ = wechat_platform::use_current_user_default_owner();
     let arguments = std::env::args_os().collect::<Vec<_>>();
     let json = arguments.iter().any(|s| s == "--json");

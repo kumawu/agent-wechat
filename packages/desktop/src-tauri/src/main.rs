@@ -1526,6 +1526,9 @@ fn show_main_window(app: &tauri::AppHandle) {
 }
 #[expect(clippy::too_many_lines)]
 fn main() {
+    // macOS starts GUI apps with a soft open-file limit of 256; the spawned
+    // wx serve inherits this process's limit.
+    let _ = wechat_platform::raise_nofile_limit();
     let _ = wechat_platform::use_current_user_default_owner();
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {

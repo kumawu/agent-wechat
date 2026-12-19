@@ -8,9 +8,11 @@ use std::{
     process::Command,
 };
 mod network;
+mod nofile;
 #[cfg(windows)]
 mod windows;
 pub use network::local_ipv4_addresses;
+pub use nofile::{raise_nofile_limit, NofileLimit, DESIRED_NOFILE};
 
 #[cfg(unix)]
 pub const NOFOLLOW: i32 = libc::O_NOFOLLOW;

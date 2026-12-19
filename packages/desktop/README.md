@@ -18,7 +18,9 @@ Clicking an alert opens its account and conversation, scrolled to the message th
 
 ## App updates
 
-The installed app checks GitHub Releases after launch and every six hours. **Settings → App updates** also offers a manual check and an option to include prereleases. Prerelease builds include them by default. Checking never installs or restarts the app. **Install and restart** downloads and verifies the package before stopping the owned hub; profiles, saved connections and credentials stay outside the installation. A remote hub is never upgraded by this app.
+The official app, bundle id `io.github.thisnick.agent-wechat`, checks GitHub Releases after launch and every six hours. **Settings → App updates** also offers a manual check and an option to include prereleases. Prerelease builds include them by default. Checking never installs or restarts the app. **Install and restart** downloads and verifies the package before stopping the owned hub; profiles, saved connections and credentials stay outside the installation. A remote hub is never upgraded by this app.
+
+AgentWechatKumawu (`io.github.kumawu.agent-wechat`) does not check, offer, or install those releases. Its settings page shows the current version and says so. A semver comparison that would treat `4.0.0-kumawu.1` as older than `4.0.0` never runs for that bundle id.
 
 Each release publishes `desktop-updater.json`, with a version and platform-specific URL/signature. Tauri verifies the package with the embedded public key and requires its signed version to match. Older/equal versions are not offered. Update signing is separate from Apple/Windows signing and hub access keys. macOS uses the notarized, stapled app archive; Windows uses the final signed NSIS installer; Linux uses the DEB and may request system permission to install it. Debug builds do not check automatically.
 

@@ -131,6 +131,7 @@ impl Core {
                 schedule.next_poll_heartbeat = deadline;
             }
             Err(error) => {
+                crate::serve_diagnostics::record(&self.store.root, "worker_loop:tick", &error);
                 let (code, state) = if authentication_required(&error) {
                     ("auth_required", crate::ConnectionState::AuthRequired)
                 } else {

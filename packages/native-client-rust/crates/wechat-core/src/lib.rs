@@ -7,6 +7,7 @@ mod async_bridge;
 mod business_contacts;
 mod call_records;
 pub mod call_types;
+mod serve_diagnostics;
 
 pub mod calls;
 mod catalog_search;

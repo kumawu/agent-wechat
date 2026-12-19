@@ -127,13 +127,20 @@ try {
   const updates = await invokeNative("updates_status");
   assert.equal(updates.automatic, true);
   assert.equal(updates.prereleases, updates.currentVersion.includes("-"));
-  await script("document.querySelector('#automatic-updates').click(); return true");
-  await updatePreferences({
-    automatic: false,
-    prereleases: updates.prereleases,
-  });
-  if (updates.prereleases) await script("document.querySelector('#prerelease-updates').click(); return true");
-  await updatePreferences({ automatic: false, prereleases: false });
+  if (updates.offered === false) {
+    const updateText = await script("return document.body.innerText");
+    assert.ok(updateText.includes("does not check or install official AgentWechat updates"));
+    assert.ok(!updateText.includes("is ready"));
+    assert.equal(await script("return document.querySelector('#automatic-updates')"), null);
+  } else {
+    await script("document.querySelector('#automatic-updates').click(); return true");
+    await updatePreferences({
+      automatic: false,
+      prereleases: updates.prereleases,
+    });
+    if (updates.prereleases) await script("document.querySelector('#prerelease-updates').click(); return true");
+    await updatePreferences({ automatic: false, prereleases: false });
+  }
   // A key appears only after a deliberate reveal action in this isolated fixture.
   assert.equal(await script("return document.querySelector('input[aria-label=\"Access key\"]') === null"), true);
   await script("document.querySelector('.desktop-access-key button').click(); return true");
